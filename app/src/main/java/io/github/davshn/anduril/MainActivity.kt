@@ -90,8 +90,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        getPreferences(MODE_PRIVATE).edit().putBoolean(REFUSED, !granted).apply()
-        tellPermission(permission())
+        tellPermission(if (granted) permission() else "denied")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -302,17 +301,14 @@ class MainActivity : ComponentActivity() {
     private fun canNotify(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun permission(): String = Alerts.permission(
-        granted = canNotify(),
-        enabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
-        refused = getPreferences(MODE_PRIVATE).getBoolean(REFUSED, false),
-    )
+    private fun permission(): String = Alerts.permission(canNotify(), NotificationManagerCompat.from(this).areNotificationsEnabled())
 
-    // Android's dialog shows only over the app on screen; a page in the background hears where things stand instead.
     private fun askPermission() {
-        val onScreen = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
-        if (canNotify() || !onScreen || permission() == "denied") tellPermission(permission())
-        else askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        if (Alerts.shouldAsk(canNotify(), lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            tellPermission(permission())
+        }
     }
 
     private fun tellPermission(permission: String) {
@@ -424,6 +420,5 @@ class MainActivity : ComponentActivity() {
         private const val POPUP_MS = 30_000L
         private const val REPLIES = "replies"
         private const val NOTIFICATION = 1
-        private const val REFUSED = "notifications_refused"
     }
 }

@@ -13,12 +13,15 @@ object Alerts {
 
     fun isId(id: String?): Boolean = id != null && ID.matches(id)
 
-    // A refusal stays "denied" until Android allows notifications, as Android stops asking after a refusal or two.
-    fun permission(granted: Boolean, enabled: Boolean, refused: Boolean): String = when {
-        granted && enabled -> "granted"
-        granted || refused -> "denied"
-        else -> "default"
+    fun permission(granted: Boolean, enabled: Boolean): String = when {
+        !granted -> "default"
+        enabled -> "granted"
+        else -> "denied"
     }
+
+    // Android's dialog shows only over the app on screen. A refusal is not remembered: Nod may ask again, and when
+    // Android no longer shows the dialog, that one answer is "denied", so Nod tells you to allow it in settings.
+    fun shouldAsk(granted: Boolean, onScreen: Boolean): Boolean = !granted && onScreen
 
     fun permissionMessage(permission: String): String = "{\"type\":\"permission\",\"permission\":\"$permission\"}"
 

@@ -25,16 +25,19 @@ class AlertsTest {
 
     @Test
     fun thePageHearsWhatAndroidAllows() {
-        assertEquals("default", Alerts.permission(granted = false, enabled = false, refused = false))
-        assertEquals("granted", Alerts.permission(granted = true, enabled = true, refused = false))
-        assertEquals("denied", Alerts.permission(granted = true, enabled = false, refused = false))
+        assertEquals("default", Alerts.permission(granted = false, enabled = false))
+        assertEquals("default", Alerts.permission(granted = false, enabled = true))
+        assertEquals("granted", Alerts.permission(granted = true, enabled = true))
+        assertEquals("denied", Alerts.permission(granted = true, enabled = false))
         assertEquals("{\"type\":\"permission\",\"permission\":\"granted\"}", Alerts.permissionMessage("granted"))
     }
 
     @Test
-    fun aRefusalStaysARefusalUntilAndroidAllowsIt() {
-        assertEquals("denied", Alerts.permission(granted = false, enabled = false, refused = true))
-        assertEquals("granted", Alerts.permission(granted = true, enabled = true, refused = true))
+    fun androidsDialogOpensOnlyForAMissingPermissionWithTheAppOnScreen() {
+        assertTrue(Alerts.shouldAsk(granted = false, onScreen = true))
+        assertFalse("a page in the background hears where things stand", Alerts.shouldAsk(granted = false, onScreen = false))
+        assertFalse(Alerts.shouldAsk(granted = true, onScreen = true))
+        assertFalse(Alerts.shouldAsk(granted = true, onScreen = false))
     }
 
     @Test

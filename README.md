@@ -13,18 +13,37 @@ It is an **open source** app, released under the [MIT](#license) license.
 - **Nod as it is.** The app loads `https://nod.davshn.tech` in a WebView, so you sign in with your authentication token and use your chats, files and connected apps as in the browser. The sign-in stays on the phone between launches.
 - **Anduril's forest.** Nod's own design variables take the palette of anduril-proxy: bark and moss for the surfaces, leaf green for the accent. The colors go on before the page draws, so Nod's pink never flashes first.
 - **Day and night by the clock.** Like anduril-proxy, the light forest runs from 6:00 to 17:59 and the dark one from 18:00 to 5:59, whatever theme Nod is set to. The system bars follow it.
-- **Links that leave Nod** open in the phone's browser: web, mail and phone links only. Nod links from other apps can open here once Android is told to (Settings, Anduril, Open by default).
+- **Links that leave Nod** open in the phone's browser: web, mail and phone links only. Nod links from other apps can open here once Android is told to (Settings, Anduril, Open by default); the app shows the address and asks before it opens anything but Nod's front page.
 - **A voice widget.** Anduril dozes on the home screen in black and white pixel art, the same idle loop anduril-proxy plays on the desktop, with a pixel microphone at her side. Tapping her opens the app; tapping the microphone opens it and presses Nod's own microphone, so you start talking at once and send the voice message from Nod. The first time, Android asks for the microphone; the app lets only Nod use it.
-- **Files** can be attached from the phone's file picker, and files Nod offers download to the phone's Downloads folder. Downloads from other sites open in the browser.
+- **Files** can be attached from the phone's file picker, and files Nod offers download to the phone's Downloads folder; your sign-in goes with the request to Nod only, never to another site a download redirects to. Downloads from other sites open in the browser.
 
 ## Installation
 
-Build the APK and install it on a phone with Android 10 or later:
+Build a signed release APK and install it on a phone with Android 10 or later. Install the release build on a phone you use: a debug build lets any computer the phone trusts over USB read your Nod sign-in.
+
+Create your signing key once, outside version control:
 
 ```sh
-./gradlew assembleDebug
-adb install -r app/build/outputs/apk/debug/app-debug.apk
+keytool -genkeypair -v -keystore anduril.jks -alias anduril -keyalg RSA -keysize 4096 -validity 10000
 ```
+
+Name it in a `keystore.properties` file at the root of the repository (git ignores it and the key):
+
+```properties
+storeFile=anduril.jks
+storePassword=...
+keyAlias=anduril
+keyPassword=...
+```
+
+Then build and install:
+
+```sh
+./gradlew assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+Without `keystore.properties` the release build comes out unsigned and Android refuses to install it.
 
 ## Development
 
@@ -41,6 +60,7 @@ The app is a single activity in Kotlin with no UI toolkit beyond the WebView.
 | `app/src/main/java/.../Forest.kt` | The day hours and the ground colors behind the page |
 | `app/src/main/java/.../PageScript.kt` | Builds the one script the WebView runs on Nod |
 | `app/src/main/java/.../Links.kt` | Which addresses stay in the app |
+| `app/src/main/java/.../Downloads.kt` | Follows a download's redirects, with the sign-in for Nod alone |
 
 Run the unit tests and build:
 
@@ -48,7 +68,7 @@ Run the unit tests and build:
 ./gradlew test assembleDebug
 ```
 
-Debug builds can be inspected from a computer at `chrome://inspect`.
+Debug builds (`./gradlew assembleDebug`) can be inspected from a computer at `chrome://inspect`; keep them to the emulator or a test sign-in.
 
 ## License
 

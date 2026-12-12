@@ -10,4 +10,7 @@
     <string name="voice_no_microphone">Sin permiso de micrófono no puedes enviar mensajes de voz.</string>
     <string name="download_failed">No se pudo descargar el archivo.</string>
     <string name="download_unsupported">Este archivo solo existe dentro de Nod y no se puede guardar desde la app.</string>
+    <string name="download_done">Descargado %1$s</string>
+    <string name="link_title">¿Abrir este enlace en Nod?</string>
+    <string name="link_open">Abrir</string>
 </resources>

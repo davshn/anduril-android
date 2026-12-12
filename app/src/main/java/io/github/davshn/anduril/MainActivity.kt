@@ -2,7 +2,8 @@ package io.github.davshn.anduril
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.DownloadManager
+import android.app.AlertDialog
+import android.content.ContentValues
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -11,11 +12,11 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
@@ -24,6 +25,7 @@ import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
@@ -38,7 +40,12 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Calendar
+import java.util.concurrent.Executors
 
 // Nod in a WebView, in Anduril's forest: the page script (assets/page) runs at document start on Nod only, and links
 // that leave Nod open in the phone's browser.
@@ -49,6 +56,9 @@ class MainActivity : ComponentActivity() {
     private var microphone: PermissionRequest? = null
     private var pageReady = false
     private var voiceRequestedAt: Long? = null
+    private var left: String? = null
+    private var asking: AlertDialog? = null
+    private val downloader = Executors.newSingleThreadExecutor()
     private val clock = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -97,9 +107,9 @@ class MainActivity : ComponentActivity() {
         with(web.settings) {
             javaScriptEnabled = true
             domStorageEnabled = true
-            // A link that opens a new window reaches onCreateWindow, which decides where it goes.
+            // A link that opens a new window reaches onCreateWindow, which decides where it goes. A window the page
+            // opens with no tap behind it is never made.
             setSupportMultipleWindows(true)
-            javaScriptCanOpenWindowsAutomatically = true
         }
         CookieManager.getInstance().setAcceptCookie(true)
         skin()
@@ -112,7 +122,8 @@ class MainActivity : ComponentActivity() {
         }
 
         if (savedInstanceState == null) takeVoice(intent)
-        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(nodIn(intent) ?: Links.HOME)
+        if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(Links.HOME)
+        if (savedInstanceState == null) openLink(intent)
     }
 
     private fun skin() {
@@ -124,7 +135,8 @@ class MainActivity : ComponentActivity() {
         WebViewCompat.addDocumentStartJavaScript(web, script, setOf(Links.ORIGIN))
     }
 
-    // Frames inside Nod keep their own navigations; Nod itself leaving for another address opens it outside.
+    // Frames inside Nod keep their own navigations; Nod itself leaving for another address opens it outside. A form
+    // Nod posts never asks shouldOverrideUrlLoading, so the request itself is refused before it leaves the app.
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame || Links.isNod(request.url.toString())) return false
@@ -132,15 +144,36 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
+        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
+            if (!request.isForMainFrame || Links.isNod(request.url.toString())) return null
+            val url = request.url
+            clock.post { leave(url) }
+            return WebResourceResponse("text/plain", "utf-8", ByteArrayInputStream(ByteArray(0)))
+        }
+
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             pageReady = false
             paintBars()
+            if (URLUtil.isNetworkUrl(url) && !Links.isNod(url)) leave(Uri.parse(url))
         }
 
         override fun onPageFinished(view: WebView, url: String?) {
             pageReady = Links.isNod(url)
             if (pageReady) startVoice()
         }
+    }
+
+    // The window goes back to Nod and the address opens outside, once however many times the WebView reports it.
+    private fun leave(url: Uri) {
+        web.stopLoading()
+        if (!Links.isNod(web.url)) {
+            if (web.canGoBack()) web.goBack() else web.loadUrl(Links.HOME)
+        }
+        val address = url.toString()
+        if (address == left) return
+        left = address
+        clock.postDelayed({ left = null }, LEAVE_MS)
+        goOut(url)
     }
 
     private fun goOut(url: Uri) {
@@ -157,6 +190,7 @@ class MainActivity : ComponentActivity() {
         // link the page follows goes. One that never asks for an address is dropped after a while. The popup is never
         // attached to a window, so its own post queue never runs: the activity's handler does.
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!isUserGesture) return false
             val popup = WebView(this@MainActivity)
             var done = false
             fun finish() {
@@ -215,8 +249,8 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // A file Nod offers goes to the phone's Downloads with the session's cookie. Any other address goes to the phone's
-    // browser, which asks before it saves; one the page builds itself (blob: or data:) lives only inside the page.
+    // A file Nod offers goes to the phone's Downloads. Any other address goes to the phone's browser, which asks
+    // before it saves; one the page builds itself (blob: or data:) lives only inside the page.
     private fun download(url: String, userAgent: String, disposition: String?, mimeType: String?) {
         if (url.startsWith("blob:") || url.startsWith("data:")) {
             Toast.makeText(this, R.string.download_unsupported, Toast.LENGTH_SHORT).show()
@@ -226,26 +260,68 @@ class MainActivity : ComponentActivity() {
             goOut(Uri.parse(url))
             return
         }
-        val name = URLUtil.guessFileName(url, disposition, mimeType)
+        Toast.makeText(this, getString(R.string.download_started, URLUtil.guessFileName(url, disposition, mimeType)), Toast.LENGTH_SHORT).show()
+        downloader.execute {
+            val name = try {
+                save(url, userAgent, disposition, mimeType)
+            } catch (error: IOException) {
+                Log.w(TAG, "Download failed", error)
+                null
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Download failed", error)
+                null
+            }
+            clock.post {
+                val text = if (name != null) getString(R.string.download_done, name) else getString(R.string.download_failed)
+                Toast.makeText(applicationContext, text, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    // The app asks for the file itself, one address at a time, so a redirect that leaves Nod never gets the cookie.
+    private fun save(url: String, userAgent: String, disposition: String?, mimeType: String?): String? {
+        val file = Downloads.follow(url, CookieManager.getInstance()::getCookie) { address, cookie ->
+            val connection = URL(address).openConnection() as HttpURLConnection
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = DOWNLOAD_WAIT_MS
+            connection.readTimeout = DOWNLOAD_WAIT_MS
+            connection.setRequestProperty("User-Agent", userAgent)
+            cookie?.let { connection.setRequestProperty("Cookie", it) }
+            when (val status = connection.responseCode) {
+                in 200..299 -> Downloads.Found(connection)
+                in 300..399 -> Downloads.Moved(connection.getHeaderField("Location")).also { connection.disconnect() }
+                else -> {
+                    connection.disconnect()
+                    throw IOException("HTTP $status")
+                }
+            }
+        } ?: return null
         try {
-            val request = DownloadManager.Request(Uri.parse(url))
-                .setMimeType(mimeType)
-                .addRequestHeader("User-Agent", userAgent)
-                .setTitle(name)
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
-            getSystemService(DownloadManager::class.java).enqueue(request)
-            Toast.makeText(this, getString(R.string.download_started, name), Toast.LENGTH_SHORT).show()
-        } catch (error: RuntimeException) {
-            Log.w(TAG, "Download failed: $url", error)
-            Toast.makeText(this, R.string.download_failed, Toast.LENGTH_SHORT).show()
+            val type = file.contentType?.substringBefore(';')?.trim()?.ifEmpty { null } ?: mimeType
+            val name = URLUtil.guessFileName(file.url.toString(), file.getHeaderField("Content-Disposition") ?: disposition, type)
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, name)
+                put(MediaStore.Downloads.MIME_TYPE, type)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val item = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("No place in Downloads")
+            try {
+                val out = contentResolver.openOutputStream(item) ?: throw IOException("Downloads cannot be written")
+                out.use { file.inputStream.use { input -> input.copyTo(it) } }
+                contentResolver.update(item, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            } catch (error: Exception) {
+                contentResolver.delete(item, null, null)
+                throw error
+            }
+            return name
+        } finally {
+            file.disconnect()
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        nodIn(intent)?.let(web::loadUrl)
+        openLink(intent)
         if (takeVoice(intent) && pageReady) startVoice()
     }
 
@@ -264,6 +340,23 @@ class MainActivity : ComponentActivity() {
         val requestedAt = voiceRequestedAt ?: return
         voiceRequestedAt = null
         if (Voice.isFresh(requestedAt, SystemClock.elapsedRealtime())) web.evaluateJavascript(Voice.START_SCRIPT, null)
+    }
+
+    // Any app on the phone can hand the app a Nod address, and Nod would follow it signed in. Nod's front page opens
+    // at once; any other address is shown and opens only when the person says so.
+    private fun openLink(intent: Intent?) {
+        val url = nodIn(intent) ?: return
+        if (Links.isHome(url)) {
+            web.loadUrl(url)
+            return
+        }
+        asking?.dismiss()
+        asking = AlertDialog.Builder(this)
+            .setTitle(R.string.link_title)
+            .setMessage(url.take(LINK_SHOWN))
+            .setPositiveButton(R.string.link_open) { _, _ -> web.loadUrl(url) }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     // A Nod address the app was opened with, from a link Android hands it.
@@ -289,6 +382,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        asking?.dismiss()
+        downloader.shutdown()
         web.destroy()
         super.onDestroy()
     }
@@ -309,5 +404,8 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "Anduril"
         private const val CHECK_MS = 60_000L
         private const val POPUP_MS = 30_000L
+        private const val LEAVE_MS = 2_000L
+        private const val DOWNLOAD_WAIT_MS = 30_000
+        private const val LINK_SHOWN = 300
     }
 }

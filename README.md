@@ -10,11 +10,11 @@ It is an **open source** app, released under the [MIT](#license) license.
 
 ## Features
 
-- **Nod as it is.** The app loads `https://nod.davshn.tech` in a WebView, so you sign in with your authentication token and use every chat, file and connected app as in the browser. The sign-in stays on the phone between launches.
+- **Nod as it is.** The app loads `https://nod.davshn.tech` in a WebView, so you sign in with your authentication token and use your chats, files and connected apps as in the browser. The sign-in stays on the phone between launches.
 - **Anduril's forest.** Nod's own design variables take the palette of anduril-proxy: bark and moss for the surfaces, leaf green for the accent. The colors go on before the page draws, so Nod's pink never flashes first.
 - **Day and night by the clock.** Like anduril-proxy, the light forest runs from 6:00 to 17:59 and the dark one from 18:00 to 5:59, whatever theme Nod is set to. The system bars follow it.
-- **Links that leave Nod** open in the phone's browser. Nod links from other apps can open here once Android is told to (Settings, Anduril, Open by default).
-- **Files** can be attached from the phone's file picker.
+- **Links that leave Nod** open in the phone's browser when you tap them; web, mail and phone links only. Nod links from other apps can open here once Android is told to (Settings, Anduril, Open by default).
+- **Files** can be attached from the phone's file picker, and files Nod offers download to the phone's Downloads folder.
 
 ## Installation
 

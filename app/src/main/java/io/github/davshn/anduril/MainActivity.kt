@@ -1,6 +1,7 @@
 package io.github.davshn.anduril
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
@@ -8,9 +9,14 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.Environment
+import android.os.Handler
+import android.os.Looper
 import android.os.Message
 import android.util.Log
 import android.webkit.CookieManager
+import android.webkit.MimeTypeMap
+import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -35,9 +41,20 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var frame: FrameLayout
     private var chosen: ValueCallback<Array<Uri>>? = null
+    private val clock = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() {
+            paintBars()
+            clock.postDelayed(this, CHECK_MS)
+        }
+    }
 
     private val pickFiles = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         chosen?.onReceiveValue(uris.toTypedArray())
+        chosen = null
+    }
+    private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        chosen?.onReceiveValue(uri?.let { arrayOf(it) })
         chosen = null
     }
 
@@ -70,7 +87,7 @@ class MainActivity : ComponentActivity() {
         skin()
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
-        web.setDownloadListener { url, _, _, _, _ -> goOut(Uri.parse(url)) }
+        web.setDownloadListener { url, userAgent, disposition, mimeType, _ -> download(url, userAgent, disposition, mimeType) }
 
         onBackPressedDispatcher.addCallback(this) {
             if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
@@ -88,10 +105,12 @@ class MainActivity : ComponentActivity() {
         WebViewCompat.addDocumentStartJavaScript(web, script, setOf(Links.ORIGIN))
     }
 
+    // Frames inside Nod keep their own navigations; the page leaving Nod opens the address outside only when the person
+    // followed a link to it, never on a script's own.
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            if (Links.isNod(request.url.toString())) return false
-            goOut(request.url)
+            if (!request.isForMainFrame || Links.isNod(request.url.toString())) return false
+            if (request.hasGesture() || request.isRedirect) goOut(request.url)
             return true
         }
 
@@ -99,6 +118,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun goOut(url: Uri) {
+        if (!Links.canGoOut(url.toString())) return
         try {
             startActivity(Intent(Intent.ACTION_VIEW, url).addCategory(Intent.CATEGORY_BROWSABLE))
         } catch (_: ActivityNotFoundException) {
@@ -108,17 +128,33 @@ class MainActivity : ComponentActivity() {
 
     private inner class Chrome : WebChromeClient() {
         // A new window never shows: a WebView of its own only hears the address it wants, which then goes where any
-        // link the page follows goes.
+        // link the page follows goes. One that never asks for an address is dropped after a while.
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+            if (!isUserGesture) return false
             val popup = WebView(this@MainActivity)
+            var done = false
+            fun finish() {
+                if (done) return
+                done = true
+                popup.post(popup::destroy)
+            }
+            fun follow(url: String?) {
+                if (done || url == null || url == "about:blank") return
+                if (Links.isNod(url)) web.loadUrl(url) else goOut(Uri.parse(url))
+                finish()
+            }
             popup.webViewClient = object : WebViewClient() {
                 override fun shouldOverrideUrlLoading(popupView: WebView, request: WebResourceRequest): Boolean {
-                    val url = request.url
-                    if (Links.isNod(url.toString())) web.loadUrl(url.toString()) else goOut(url)
-                    popupView.post(popupView::destroy)
+                    follow(request.url.toString())
                     return true
                 }
+
+                override fun onPageStarted(popupView: WebView, url: String?, favicon: Bitmap?) = follow(url)
             }
+            popup.webChromeClient = object : WebChromeClient() {
+                override fun onCloseWindow(window: WebView) = finish()
+            }
+            popup.postDelayed(::finish, POPUP_MS)
             (resultMsg.obj as WebView.WebViewTransport).webView = popup
             resultMsg.sendToTarget()
             return true
@@ -127,15 +163,34 @@ class MainActivity : ComponentActivity() {
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
             chosen?.onReceiveValue(null)
             chosen = callback
-            val types = params.acceptTypes.filter { it.isNotBlank() }.ifEmpty { listOf("*/*") }
+            val types = Accept.mimeTypes(params.acceptTypes) { MimeTypeMap.getSingleton().getMimeTypeFromExtension(it) }
             try {
-                pickFiles.launch(types.toTypedArray())
+                if (params.mode == FileChooserParams.MODE_OPEN_MULTIPLE) pickFiles.launch(types) else pickFile.launch(types)
             } catch (_: ActivityNotFoundException) {
                 chosen = null
                 return false
             }
             return true
         }
+    }
+
+    // A file Nod offers goes to the phone's Downloads with the session's cookie; one the page builds itself (blob: or
+    // data:) lives only inside the page and cannot be saved from here.
+    private fun download(url: String, userAgent: String, disposition: String?, mimeType: String?) {
+        if (!url.startsWith("https://") && !url.startsWith("http://")) {
+            Toast.makeText(this, R.string.download_unsupported, Toast.LENGTH_SHORT).show()
+            return
+        }
+        val name = URLUtil.guessFileName(url, disposition, mimeType)
+        val request = DownloadManager.Request(Uri.parse(url))
+            .setMimeType(mimeType)
+            .addRequestHeader("User-Agent", userAgent)
+            .setTitle(name)
+            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+        CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+        getSystemService(DownloadManager::class.java).enqueue(request)
+        Toast.makeText(this, getString(R.string.download_started, name), Toast.LENGTH_SHORT).show()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -154,11 +209,12 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         web.onResume()
-        paintBars()
+        clock.post(tick)
     }
 
     // The sign-in reaches the disk now, not when Android gets to it: a killed app keeps it.
     override fun onPause() {
+        clock.removeCallbacks(tick)
         CookieManager.getInstance().flush()
         web.onPause()
         super.onPause()
@@ -169,7 +225,8 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    // Behind the system bars and the loading page, the forest's ground for the hour, as the page script paints Nod.
+    // Behind the system bars and the loading page, the forest's ground for the hour, as the page script paints Nod,
+    // checked again every minute so the bars turn with the page.
     private fun paintBars() {
         val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
         val isDay = Forest.isDay(hour)
@@ -182,5 +239,7 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         private const val TAG = "Anduril"
+        private const val CHECK_MS = 60_000L
+        private const val POPUP_MS = 30_000L
     }
 }

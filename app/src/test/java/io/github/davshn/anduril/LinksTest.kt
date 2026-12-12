@@ -20,4 +20,21 @@ class LinksTest {
         assertFalse(Links.isNod("not a url"))
         assertFalse(Links.isNod(null))
     }
+
+    @Test
+    fun webMailAndPhoneLinksCanGoOut() {
+        assertTrue(Links.canGoOut("https://github.com/davshn"))
+        assertTrue(Links.canGoOut("http://example.com"))
+        assertTrue(Links.canGoOut("mailto:someone@example.com"))
+        assertTrue(Links.canGoOut("tel:+34600000000"))
+    }
+
+    @Test
+    fun otherSchemesNeverLaunchAnApp() {
+        assertFalse(Links.canGoOut("intent://scan#Intent;scheme=zxing;end"))
+        assertFalse(Links.canGoOut("market://details?id=x"))
+        assertFalse(Links.canGoOut("javascript:alert(1)"))
+        assertFalse(Links.canGoOut("file:///sdcard/x"))
+        assertFalse(Links.canGoOut(null))
+    }
 }

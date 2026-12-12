@@ -1,0 +1,51 @@
+# Anduril for Android
+
+<p align="center">
+  <img src="app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="150" alt="Anduril, a small forest cobra of bark and leaves with amber gem eyes">
+</p>
+
+Anduril for Android is the phone app of [Nod](https://nod.davshn.tech): it opens Nod's real web app in a native window and dresses it in the forest of [Anduril](https://github.com/davshn/anduril-proxy), the desktop mail and calendar assistant.
+
+It is an **open source** app, released under the [MIT](#license) license.
+
+## Features
+
+- **Nod as it is.** The app loads `https://nod.davshn.tech` in a WebView, so you sign in with your authentication token and use your chats, files and connected apps as in the browser. The sign-in stays on the phone between launches.
+- **Anduril's forest.** Nod's own design variables take the palette of anduril-proxy: bark and moss for the surfaces, leaf green for the accent. The colors go on before the page draws, so Nod's pink never flashes first.
+- **Day and night by the clock.** Like anduril-proxy, the light forest runs from 6:00 to 17:59 and the dark one from 18:00 to 5:59, whatever theme Nod is set to. The system bars follow it.
+- **Links that leave Nod** open in the phone's browser: web, mail and phone links only. Nod links from other apps can open here once Android is told to (Settings, Anduril, Open by default).
+- **Files** can be attached from the phone's file picker, and files Nod offers download to the phone's Downloads folder. Downloads from other sites open in the browser.
+
+## Installation
+
+Build the APK and install it on a phone with Android 10 or later:
+
+```sh
+./gradlew assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Development
+
+The app is a single activity in Kotlin with no UI toolkit beyond the WebView.
+
+| Path | What it holds |
+| --- | --- |
+| `app/src/main/assets/page/skin.css` | Nod's variables mapped to Anduril's palette, for day and night |
+| `app/src/main/assets/page/skin.js` | Adopts the styles at document start |
+| `app/src/main/assets/page/theme.js` | Keeps Nod's `data-theme` on the clock's theme |
+| `app/src/main/java/.../Forest.kt` | The day hours and the ground colors behind the page |
+| `app/src/main/java/.../PageScript.kt` | Builds the one script the WebView runs on Nod |
+| `app/src/main/java/.../Links.kt` | Which addresses stay in the app |
+
+Run the unit tests and build:
+
+```sh
+./gradlew test assembleDebug
+```
+
+Debug builds can be inspected from a computer at `chrome://inspect`.
+
+## License
+
+[MIT](LICENSE) © Davshn

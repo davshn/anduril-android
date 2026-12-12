@@ -1,0 +1,136 @@
+/* Anduril's forest on Nod: the palette of anduril-proxy laid over Nod's own
+   design variables. Nod declares its colors on :root, swaps them under
+   :root[data-theme="dark"], and lets the chosen tone redeclare the accent on
+   .app-shell, so the forest goes on all three, light by day and dark by night. */
+
+/* The ramps Nod builds every color from: its grays become bark and moss, its
+   pinks become leaves. */
+:root {
+  --white: #f5f8ec !important;
+  --black: #141a12 !important;
+  --gray-0: #fbfcf6 !important;
+  --gray-10: #f5f8ec !important;
+  --gray-15: #ebf0de !important;
+  --gray-20: #e2e8cf !important;
+  --gray-25: #d6ddc2 !important;
+  --gray-30: #c9d1b4 !important;
+  --gray-40: #aeb898 !important;
+  --gray-50: #919c7c !important;
+  --gray-60: #75805f !important;
+  --gray-70: #5a6648 !important;
+  --gray-80: #3a4a33 !important;
+  --gray-85: #2a3726 !important;
+  --gray-90: #1f2a1f !important;
+  --pink-10: #eef6e2 !important;
+  --pink-20: #dcedc4 !important;
+  --pink-30: #c5e1a5 !important;
+  --brand-pink: #9ccc65 !important;
+  --pink-70: #3f6820 !important;
+  --pink-80: #2c4a17 !important;
+}
+
+/* Day: the forest in daylight. Fills and small text use the darker leaf to stay legible. */
+:root:not([data-theme="dark"]),
+:root:not([data-theme="dark"]) .app-shell {
+  color-scheme: light;
+  --background: #ebf0de !important;
+  --canvas: #ebf0de !important;
+  --sidebar: #e2e8cf !important;
+  --surface: #f5f8ec !important;
+  --surface-overlay: #f5f8ec !important;
+  --surface-subtle: #ebf0de !important;
+  --surface-inset: #e2e8cf !important;
+  --hover: #e2e8cf !important;
+  --foreground: #1f2a17 !important;
+  --text-secondary: #36452a !important;
+  --muted-foreground: #4b5b3c !important;
+  --accent: #3f6820 !important;
+  --accent-soft: #e3eecf !important;
+  --accent-border: #b5d08f !important;
+  --link: #3f6820 !important;
+  --link-hover: #2c4a17 !important;
+  --primary: #3f6820 !important;
+  --primary-hover: #4e7d2a !important;
+  --primary-pressed: #2c4a17 !important;
+  --primary-foreground: #ffffff !important;
+  --chat-sent: #dcedc4 !important;
+  --chat-sent-foreground: #1f2a17 !important;
+  --chat-sent-selection: #c5e1a5 !important;
+  --control: #e2e8cf !important;
+  --control-hover: #ebf0de !important;
+  --control-active: #d6ddc2 !important;
+  --control-foreground: #1f2a17 !important;
+  --input-background: #f5f8ec !important;
+  --input: #c9d1b4 !important;
+  --input-hover: #919c7c !important;
+  --switch-off: #5a6648 !important;
+  --switch-thumb: #ffffff !important;
+  --border: #d6ddc2 !important;
+  --ring: #3f6820 !important;
+  --selection: #dcedc4 !important;
+  --dot-grid: #c9d1b4 !important;
+  --destructive: #b3302a !important;
+  --destructive-hover: #962620 !important;
+  --error: #b3302a !important;
+  --error-soft: #f4ddd8 !important;
+  --success: #1a6e5e !important;
+  --success-soft: #dcefe9 !important;
+  --warning: #87560a !important;
+  --warning-soft: #f6e7c4 !important;
+}
+
+/* Night: the forest after dark, with the bright leaf-green accent. */
+:root[data-theme="dark"],
+:root[data-theme="dark"] .app-shell {
+  color-scheme: dark;
+  --background: #141a12 !important;
+  --canvas: #141a12 !important;
+  --sidebar: #19211a !important;
+  --surface: #1f2a1f !important;
+  --surface-overlay: #253223 !important;
+  --surface-subtle: #1f2a1f !important;
+  --surface-inset: #253223 !important;
+  --hover: #253223 !important;
+  --foreground: #e6ecd9 !important;
+  --text-secondary: #c3ccb2 !important;
+  --muted-foreground: #9eaa8c !important;
+  --accent: #9ccc65 !important;
+  --accent-soft: #2c3d22 !important;
+  --accent-border: #4e7d2a !important;
+  --link: #9ccc65 !important;
+  --link-hover: #c5e1a5 !important;
+  --primary: #9ccc65 !important;
+  --primary-hover: #b5d98a !important;
+  --primary-pressed: #86b553 !important;
+  --primary-foreground: #141a12 !important;
+  --chat-sent: #2f4424 !important;
+  --chat-sent-foreground: #e6ecd9 !important;
+  --chat-sent-selection: #4e7d2a !important;
+  --control: rgb(230 236 217 / 0.1) !important;
+  --control-hover: rgb(230 236 217 / 0.16) !important;
+  --control-active: rgb(230 236 217 / 0.13) !important;
+  --control-foreground: #e6ecd9 !important;
+  --input-background: #141a12 !important;
+  --input: #3a4a33 !important;
+  --input-hover: #4b5b3c !important;
+  --switch-off: #6b7a5c !important;
+  --switch-thumb: #141a12 !important;
+  --border: #2a3726 !important;
+  --ring: #9ccc65 !important;
+  --selection: #2f4424 !important;
+  --dot-grid: #3a4a33 !important;
+  --destructive: #c0453a !important;
+  --destructive-hover: #a8382e !important;
+  --error: #ff7a66 !important;
+  --error-soft: #3a211b !important;
+  --success: #4fd1b8 !important;
+  --success-soft: #183a33 !important;
+  --warning: #ffc94d !important;
+  --warning-soft: #3a3322 !important;
+}
+
+/* Dialogs, menus and tooltips redeclare their own border and hover at night. */
+:root[data-theme="dark"] :is(.dialog-content, .menu, .tooltip-surface) {
+  --border: #3a4a33 !important;
+  --hover: rgb(230 236 217 / 0.16) !important;
+}

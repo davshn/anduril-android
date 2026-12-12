@@ -90,7 +90,8 @@ class MainActivity : ComponentActivity() {
         }
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        tellPermission(if (granted) permission() else "denied")
+        getPreferences(MODE_PRIVATE).edit().putBoolean(REFUSED, !granted).apply()
+        tellPermission(permission())
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -289,7 +290,7 @@ class MainActivity : ComponentActivity() {
             bridge = reply
             when (data.optString("type")) {
                 "hello" -> tellPermission(permission())
-                "request" -> if (canNotify()) tellPermission(permission()) else askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+                "request" -> askPermission()
                 "show" -> notify(data)
                 "close" -> data.optString("id").takeIf(Alerts::isId)?.let(shown::close)?.let {
                     NotificationManagerCompat.from(this).cancel(it, NOTIFICATION)
@@ -301,7 +302,18 @@ class MainActivity : ComponentActivity() {
     private fun canNotify(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
         ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
-    private fun permission(): String = Alerts.permission(canNotify(), NotificationManagerCompat.from(this).areNotificationsEnabled())
+    private fun permission(): String = Alerts.permission(
+        granted = canNotify(),
+        enabled = NotificationManagerCompat.from(this).areNotificationsEnabled(),
+        refused = getPreferences(MODE_PRIVATE).getBoolean(REFUSED, false),
+    )
+
+    // Android's dialog shows only over the app on screen; a page in the background hears where things stand instead.
+    private fun askPermission() {
+        val onScreen = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        if (canNotify() || !onScreen || permission() == "denied") tellPermission(permission())
+        else askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     private fun tellPermission(permission: String) {
         bridge?.postMessage(Alerts.permissionMessage(permission))
@@ -412,5 +424,6 @@ class MainActivity : ComponentActivity() {
         private const val POPUP_MS = 30_000L
         private const val REPLIES = "replies"
         private const val NOTIFICATION = 1
+        private const val REFUSED = "notifications_refused"
     }
 }

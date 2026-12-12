@@ -25,10 +25,16 @@ class AlertsTest {
 
     @Test
     fun thePageHearsWhatAndroidAllows() {
-        assertEquals("default", Alerts.permission(granted = false, enabled = false))
-        assertEquals("granted", Alerts.permission(granted = true, enabled = true))
-        assertEquals("denied", Alerts.permission(granted = true, enabled = false))
+        assertEquals("default", Alerts.permission(granted = false, enabled = false, refused = false))
+        assertEquals("granted", Alerts.permission(granted = true, enabled = true, refused = false))
+        assertEquals("denied", Alerts.permission(granted = true, enabled = false, refused = false))
         assertEquals("{\"type\":\"permission\",\"permission\":\"granted\"}", Alerts.permissionMessage("granted"))
+    }
+
+    @Test
+    fun aRefusalStaysARefusalUntilAndroidAllowsIt() {
+        assertEquals("denied", Alerts.permission(granted = false, enabled = false, refused = true))
+        assertEquals("granted", Alerts.permission(granted = true, enabled = true, refused = true))
     }
 
     @Test

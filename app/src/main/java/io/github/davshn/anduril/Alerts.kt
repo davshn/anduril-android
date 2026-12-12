@@ -13,10 +13,11 @@ object Alerts {
 
     fun isId(id: String?): Boolean = id != null && ID.matches(id)
 
-    fun permission(granted: Boolean, enabled: Boolean): String = when {
-        !granted -> "default"
-        enabled -> "granted"
-        else -> "denied"
+    // A refusal stays "denied" until Android allows notifications, as Android stops asking after a refusal or two.
+    fun permission(granted: Boolean, enabled: Boolean, refused: Boolean): String = when {
+        granted && enabled -> "granted"
+        granted || refused -> "denied"
+        else -> "default"
     }
 
     fun permissionMessage(permission: String): String = "{\"type\":\"permission\",\"permission\":\"$permission\"}"

@@ -3,6 +3,11 @@
     <string name="app_name">Anduril</string>
     <string name="no_app_for_link">No hay ninguna app para abrir este enlace.</string>
     <string name="download_started">Descargando %1$s</string>
+    <string name="widget_voice_label">Hablar con Nod</string>
+    <string name="widget_voice_description">Toca a Anduril para abrir Nod, o el micrófono para enviarle un mensaje de voz.</string>
+    <string name="widget_open_action">Abrir Nod</string>
+    <string name="widget_voice_action">Enviar un mensaje de voz a Nod</string>
+    <string name="voice_no_microphone">Sin permiso de micrófono no puedes enviar mensajes de voz.</string>
     <string name="download_failed">No se pudo descargar el archivo.</string>
     <string name="download_unsupported">Este archivo solo existe dentro de Nod y no se puede guardar desde la app.</string>
 </resources>

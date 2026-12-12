@@ -1,11 +1,11 @@
 package io.github.davshn.anduril
 
-// The one script the WebView runs at document start on Nod: Anduril's styles adopted at once, then the forest that
-// follows the clock. Each file runs in a function of its own, so one that throws leaves the other running. `read`
+// The one script the WebView runs at document start on Nod: Anduril's styles adopted at once, the forest that follows
+// the clock, and the voice message the widget starts. Each file runs in a function of its own, so one that throws leaves the other running. `read`
 // gives an asset's text.
 object PageScript {
     private const val STYLES = "page/skin.css"
-    private val SCRIPTS = listOf("page/skin.js", "page/theme.js")
+    private val SCRIPTS = listOf("page/skin.js", "page/theme.js", "page/voice.js")
 
     fun build(read: (String) -> String): String = buildString {
         append("(() => {\n")

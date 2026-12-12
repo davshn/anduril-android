@@ -1,10 +1,12 @@
 package io.github.davshn.anduril
 
+import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
@@ -13,9 +15,11 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
+import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -28,6 +32,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -41,6 +46,9 @@ class MainActivity : ComponentActivity() {
     private lateinit var web: WebView
     private lateinit var frame: FrameLayout
     private var chosen: ValueCallback<Array<Uri>>? = null
+    private var microphone: PermissionRequest? = null
+    private var pageReady = false
+    private var voiceRequestedAt: Long? = null
     private val clock = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -56,6 +64,16 @@ class MainActivity : ComponentActivity() {
     private val pickFile = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         chosen?.onReceiveValue(uri?.let { arrayOf(it) })
         chosen = null
+    }
+    private val askMicrophone = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        val request = microphone ?: return@registerForActivityResult
+        microphone = null
+        if (granted) {
+            request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+        } else {
+            request.deny()
+            Toast.makeText(this, R.string.voice_no_microphone, Toast.LENGTH_LONG).show()
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -93,6 +111,7 @@ class MainActivity : ComponentActivity() {
             if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
         }
 
+        if (savedInstanceState == null) takeVoice(intent)
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(nodIn(intent) ?: Links.HOME)
     }
 
@@ -113,7 +132,15 @@ class MainActivity : ComponentActivity() {
             return true
         }
 
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) = paintBars()
+        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
+            pageReady = false
+            paintBars()
+        }
+
+        override fun onPageFinished(view: WebView, url: String?) {
+            pageReady = Links.isNod(url)
+            if (pageReady) startVoice()
+        }
     }
 
     private fun goOut(url: Uri) {
@@ -157,6 +184,21 @@ class MainActivity : ComponentActivity() {
             (resultMsg.obj as WebView.WebViewTransport).webView = popup
             resultMsg.sendToTarget()
             return true
+        }
+
+        // The microphone, for Nod's voice messages; nothing else any page may ask for.
+        override fun onPermissionRequest(request: PermissionRequest) {
+            if (PermissionRequest.RESOURCE_AUDIO_CAPTURE !in request.resources || !Links.isNod(request.origin.toString())) {
+                request.deny()
+                return
+            }
+            if (ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                request.grant(arrayOf(PermissionRequest.RESOURCE_AUDIO_CAPTURE))
+            } else {
+                microphone?.deny()
+                microphone = request
+                askMicrophone.launch(Manifest.permission.RECORD_AUDIO)
+            }
         }
 
         override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
@@ -204,6 +246,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         nodIn(intent)?.let(web::loadUrl)
+        if (takeVoice(intent) && pageReady) startVoice()
+    }
+
+    // A widget tap is read once and then cleared from the activity's intent, so a rotation or a relaunch from Recents
+    // never presses the microphone again.
+    private fun takeVoice(intent: Intent?): Boolean {
+        if (!Voice.isVoice(intent?.component?.className)) return false
+        voiceRequestedAt = SystemClock.elapsedRealtime()
+        setIntent(Intent(this, MainActivity::class.java))
+        return true
+    }
+
+    // The page waits for Nod's composer and presses its microphone; Nod asks for the microphone through
+    // onPermissionRequest. A tap older than Voice.WAIT_MS is dropped instead.
+    private fun startVoice() {
+        val requestedAt = voiceRequestedAt ?: return
+        voiceRequestedAt = null
+        if (Voice.isFresh(requestedAt, SystemClock.elapsedRealtime())) web.evaluateJavascript(Voice.START_SCRIPT, null)
     }
 
     // A Nod address the app was opened with, from a link Android hands it.

@@ -3,5 +3,6 @@
     <string name="app_name">Anduril</string>
     <string name="no_app_for_link">No hay ninguna app para abrir este enlace.</string>
     <string name="download_started">Descargando %1$s</string>
+    <string name="download_failed">No se pudo descargar el archivo.</string>
     <string name="download_unsupported">Este archivo solo existe dentro de Nod y no se puede guardar desde la app.</string>
 </resources>

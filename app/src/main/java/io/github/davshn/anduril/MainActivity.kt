@@ -105,12 +105,11 @@ class MainActivity : ComponentActivity() {
         WebViewCompat.addDocumentStartJavaScript(web, script, setOf(Links.ORIGIN))
     }
 
-    // Frames inside Nod keep their own navigations; the page leaving Nod opens the address outside only when the person
-    // followed a link to it, never on a script's own.
+    // Frames inside Nod keep their own navigations; Nod itself leaving for another address opens it outside.
     private inner class Client : WebViewClient() {
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
             if (!request.isForMainFrame || Links.isNod(request.url.toString())) return false
-            if (request.hasGesture() || request.isRedirect) goOut(request.url)
+            goOut(request.url)
             return true
         }
 
@@ -128,15 +127,15 @@ class MainActivity : ComponentActivity() {
 
     private inner class Chrome : WebChromeClient() {
         // A new window never shows: a WebView of its own only hears the address it wants, which then goes where any
-        // link the page follows goes. One that never asks for an address is dropped after a while.
+        // link the page follows goes. One that never asks for an address is dropped after a while. The popup is never
+        // attached to a window, so its own post queue never runs: the activity's handler does.
         override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
-            if (!isUserGesture) return false
             val popup = WebView(this@MainActivity)
             var done = false
             fun finish() {
                 if (done) return
                 done = true
-                popup.post(popup::destroy)
+                clock.post(popup::destroy)
             }
             fun follow(url: String?) {
                 if (done || url == null || url == "about:blank") return
@@ -154,7 +153,7 @@ class MainActivity : ComponentActivity() {
             popup.webChromeClient = object : WebChromeClient() {
                 override fun onCloseWindow(window: WebView) = finish()
             }
-            popup.postDelayed(::finish, POPUP_MS)
+            clock.postDelayed(::finish, POPUP_MS)
             (resultMsg.obj as WebView.WebViewTransport).webView = popup
             resultMsg.sendToTarget()
             return true
@@ -174,23 +173,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // A file Nod offers goes to the phone's Downloads with the session's cookie; one the page builds itself (blob: or
-    // data:) lives only inside the page and cannot be saved from here.
+    // A file Nod offers goes to the phone's Downloads with the session's cookie. Any other address goes to the phone's
+    // browser, which asks before it saves; one the page builds itself (blob: or data:) lives only inside the page.
     private fun download(url: String, userAgent: String, disposition: String?, mimeType: String?) {
-        if (!url.startsWith("https://") && !url.startsWith("http://")) {
+        if (url.startsWith("blob:") || url.startsWith("data:")) {
             Toast.makeText(this, R.string.download_unsupported, Toast.LENGTH_SHORT).show()
             return
         }
+        if (!Links.isNod(url)) {
+            goOut(Uri.parse(url))
+            return
+        }
         val name = URLUtil.guessFileName(url, disposition, mimeType)
-        val request = DownloadManager.Request(Uri.parse(url))
-            .setMimeType(mimeType)
-            .addRequestHeader("User-Agent", userAgent)
-            .setTitle(name)
-            .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-            .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
-        CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
-        getSystemService(DownloadManager::class.java).enqueue(request)
-        Toast.makeText(this, getString(R.string.download_started, name), Toast.LENGTH_SHORT).show()
+        try {
+            val request = DownloadManager.Request(Uri.parse(url))
+                .setMimeType(mimeType)
+                .addRequestHeader("User-Agent", userAgent)
+                .setTitle(name)
+                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, name)
+            CookieManager.getInstance().getCookie(url)?.let { request.addRequestHeader("Cookie", it) }
+            getSystemService(DownloadManager::class.java).enqueue(request)
+            Toast.makeText(this, getString(R.string.download_started, name), Toast.LENGTH_SHORT).show()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Download failed: $url", error)
+            Toast.makeText(this, R.string.download_failed, Toast.LENGTH_SHORT).show()
+        }
     }
 
     override fun onNewIntent(intent: Intent) {

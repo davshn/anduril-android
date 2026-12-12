@@ -7,6 +7,7 @@ object Forest {
     const val DAY_END = 18
     const val DAY_GROUND = "#ebf0de"
     const val NIGHT_GROUND = "#141a12"
+    const val LEAF = "#9ccc65"
 
     fun isDay(hour: Int): Boolean = hour in DAY_START until DAY_END
 

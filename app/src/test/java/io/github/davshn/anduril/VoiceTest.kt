@@ -6,11 +6,18 @@ import org.junit.Test
 
 class VoiceTest {
     @Test
-    fun onlyTheWidgetsActionStartsAVoiceMessage() {
-        assertTrue(Voice.isVoice(Voice.ACTION))
-        assertFalse(Voice.isVoice("android.intent.action.MAIN"))
-        assertFalse(Voice.isVoice("android.intent.action.VIEW"))
+    fun onlyTheWidgetsEntryStartsAVoiceMessage() {
+        assertTrue(Voice.isVoice("io.github.davshn.anduril.VoiceEntry"))
+        assertFalse(Voice.isVoice("io.github.davshn.anduril.MainActivity"))
         assertFalse(Voice.isVoice(null))
+    }
+
+    @Test
+    fun aRequestWaitsForThePageThirtySecondsAtMost() {
+        assertTrue(Voice.isFresh(requestedAt = 1_000, now = 1_000))
+        assertTrue(Voice.isFresh(requestedAt = 1_000, now = 31_000))
+        assertFalse(Voice.isFresh(requestedAt = 1_000, now = 31_001))
+        assertFalse("a clock that went back", Voice.isFresh(requestedAt = 1_000, now = 999))
     }
 
     @Test

@@ -15,6 +15,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.MimeTypeMap
@@ -47,7 +48,7 @@ class MainActivity : ComponentActivity() {
     private var chosen: ValueCallback<Array<Uri>>? = null
     private var microphone: PermissionRequest? = null
     private var pageReady = false
-    private var voicePending = false
+    private var voiceRequestedAt: Long? = null
     private val clock = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -110,7 +111,7 @@ class MainActivity : ComponentActivity() {
             if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
         }
 
-        voicePending = Voice.isVoice(intent?.action)
+        if (savedInstanceState == null) takeVoice(intent)
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(nodIn(intent) ?: Links.HOME)
     }
 
@@ -138,7 +139,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageFinished(view: WebView, url: String?) {
             pageReady = Links.isNod(url)
-            if (pageReady && voicePending) startVoice()
+            if (pageReady) startVoice()
         }
     }
 
@@ -245,17 +246,24 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         nodIn(intent)?.let(web::loadUrl)
-        if (Voice.isVoice(intent.action)) {
-            voicePending = true
-            if (pageReady) startVoice()
-        }
+        if (takeVoice(intent) && pageReady) startVoice()
+    }
+
+    // A widget tap is read once and then cleared from the activity's intent, so a rotation or a relaunch from Recents
+    // never presses the microphone again.
+    private fun takeVoice(intent: Intent?): Boolean {
+        if (!Voice.isVoice(intent?.component?.className)) return false
+        voiceRequestedAt = SystemClock.elapsedRealtime()
+        setIntent(Intent(this, MainActivity::class.java))
+        return true
     }
 
     // The page waits for Nod's composer and presses its microphone; Nod asks for the microphone through
-    // onPermissionRequest.
+    // onPermissionRequest. A tap older than Voice.WAIT_MS is dropped instead.
     private fun startVoice() {
-        voicePending = false
-        web.evaluateJavascript(Voice.START_SCRIPT, null)
+        val requestedAt = voiceRequestedAt ?: return
+        voiceRequestedAt = null
+        if (Voice.isFresh(requestedAt, SystemClock.elapsedRealtime())) web.evaluateJavascript(Voice.START_SCRIPT, null)
     }
 
     // A Nod address the app was opened with, from a link Android hands it.

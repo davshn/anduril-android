@@ -6,7 +6,7 @@
     android:minHeight="40dp"
     android:minResizeWidth="40dp"
     android:minResizeHeight="40dp"
-    android:previewImage="@drawable/anduril_mono"
+    android:previewImage="@drawable/anduril_idle_01"
     android:previewLayout="@layout/widget_voice"
     android:resizeMode="horizontal|vertical"
     android:targetCellWidth="1"

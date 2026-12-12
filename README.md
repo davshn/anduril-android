@@ -14,7 +14,7 @@ It is an **open source** app, released under the [MIT](#license) license.
 - **Anduril's forest.** Nod's own design variables take the palette of anduril-proxy: bark and moss for the surfaces, leaf green for the accent. The colors go on before the page draws, so Nod's pink never flashes first.
 - **Day and night by the clock.** Like anduril-proxy, the light forest runs from 6:00 to 17:59 and the dark one from 18:00 to 5:59, whatever theme Nod is set to. The system bars follow it.
 - **Links that leave Nod** open in the phone's browser: web, mail and phone links only. Nod links from other apps can open here once Android is told to (Settings, Anduril, Open by default).
-- **A voice widget.** Anduril in black and white sits on the home screen with a microphone badge. Tapping her opens the app and presses Nod's own microphone, so you start talking at once and send the voice message from Nod. The first time, Android asks for the microphone; the app lets only Nod use it.
+- **A voice widget.** Anduril in black and white sits on the home screen with a microphone badge. Tapping her opens the app; tapping the microphone opens it and presses Nod's own microphone, so you start talking at once and send the voice message from Nod. The first time, Android asks for the microphone; the app lets only Nod use it.
 - **Files** can be attached from the phone's file picker, and files Nod offers download to the phone's Downloads folder. Downloads from other sites open in the browser.
 
 ## Installation

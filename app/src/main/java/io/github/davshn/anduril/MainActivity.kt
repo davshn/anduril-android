@@ -3,13 +3,18 @@ package io.github.davshn.anduril
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.DownloadManager
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
@@ -32,13 +37,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.addCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.lifecycle.Lifecycle
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.util.Calendar
+import org.json.JSONException
+import org.json.JSONObject
 
 // Nod in a WebView, in Anduril's forest: the page script (assets/page) runs at document start on Nod only, and links
 // that leave Nod open in the phone's browser.
@@ -49,6 +60,9 @@ class MainActivity : ComponentActivity() {
     private var microphone: PermissionRequest? = null
     private var pageReady = false
     private var voiceRequestedAt: Long? = null
+    private var bridge: JavaScriptReplyProxy? = null
+    private val shown = Shown()
+    private var clickedReply: String? = null
     private val clock = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
         override fun run() {
@@ -74,6 +88,9 @@ class MainActivity : ComponentActivity() {
             request.deny()
             Toast.makeText(this, R.string.voice_no_microphone, Toast.LENGTH_LONG).show()
         }
+    }
+    private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        tellPermission(if (granted) permission() else "denied")
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -102,6 +119,7 @@ class MainActivity : ComponentActivity() {
             javaScriptCanOpenWindowsAutomatically = true
         }
         CookieManager.getInstance().setAcceptCookie(true)
+        listen()
         skin()
         web.webViewClient = Client()
         web.webChromeClient = Chrome()
@@ -111,7 +129,10 @@ class MainActivity : ComponentActivity() {
             if (web.canGoBack()) web.goBack() else moveTaskToBack(true)
         }
 
-        if (savedInstanceState == null) takeVoice(intent)
+        if (savedInstanceState == null) {
+            takeVoice(intent)
+            takeReply(intent)
+        }
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) web.loadUrl(nodIn(intent) ?: Links.HOME)
     }
 
@@ -139,7 +160,9 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageFinished(view: WebView, url: String?) {
             pageReady = Links.isNod(url)
-            if (pageReady) startVoice()
+            if (!pageReady) return
+            startVoice()
+            openReply()
         }
     }
 
@@ -247,6 +270,91 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         nodIn(intent)?.let(web::loadUrl)
         if (takeVoice(intent) && pageReady) startVoice()
+        if (takeReply(intent) && pageReady) openReply()
+    }
+
+    // Nod's main frame alone reaches the bridge notify.js talks to.
+    private fun listen() {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            Log.w(TAG, "This WebView cannot hand Nod's notifications to Android: update Android System WebView")
+            return
+        }
+        WebViewCompat.addWebMessageListener(web, Alerts.BRIDGE, setOf(Links.ORIGIN)) { _, message, origin, isMainFrame, reply ->
+            if (!isMainFrame || !Links.isNod(origin.toString())) return@addWebMessageListener
+            val data = try {
+                JSONObject(message.data ?: return@addWebMessageListener)
+            } catch (_: JSONException) {
+                return@addWebMessageListener
+            }
+            bridge = reply
+            when (data.optString("type")) {
+                "hello" -> tellPermission(permission())
+                "request" -> askPermission()
+                "show" -> notify(data)
+                "close" -> data.optString("id").takeIf(Alerts::isId)?.let(shown::close)?.let {
+                    NotificationManagerCompat.from(this).cancel(it, NOTIFICATION)
+                }
+            }
+        }
+    }
+
+    private fun canNotify(): Boolean = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun permission(): String = Alerts.permission(canNotify(), NotificationManagerCompat.from(this).areNotificationsEnabled())
+
+    private fun askPermission() {
+        if (Alerts.shouldAsk(canNotify(), lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))) {
+            askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            tellPermission(permission())
+        }
+    }
+
+    private fun tellPermission(permission: String) {
+        bridge?.postMessage(Alerts.permissionMessage(permission))
+    }
+
+    // The WebView's own focus is not to be trusted, so a notification never shows while the app is on screen.
+    private fun notify(data: JSONObject) {
+        val id = data.optString("id").takeIf(Alerts::isId) ?: return
+        if (permission() != "granted" || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(REPLIES, getString(R.string.notifications_replies), NotificationManager.IMPORTANCE_DEFAULT),
+        )
+        val tag = shown.show(id, data.optString("tag"))
+        val open = Intent().setComponent(ComponentName(packageName, Alerts.ENTRY))
+            .putExtra(Alerts.EXTRA_ID, id)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val notification = NotificationCompat.Builder(this, REPLIES)
+            .setSmallIcon(R.drawable.anduril_idle_frame_01)
+            .setColor(Color.parseColor(Forest.LEAF))
+            .setContentTitle(Alerts.text(data.optString("title")).ifEmpty { getString(R.string.app_name) })
+            .setContentText(Alerts.text(data.optString("body")))
+            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
+            .setAutoCancel(true)
+            .setContentIntent(PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .build()
+        try {
+            NotificationManagerCompat.from(this).notify(tag, NOTIFICATION, notification)
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Notification refused", error)
+        }
+    }
+
+    // A tap on a notification is read once, like the widget's, and runs the notification's click on the page that
+    // made it; a page loaded since has no such notification, and nothing happens.
+    private fun takeReply(intent: Intent?): Boolean {
+        if (!Alerts.isReply(intent?.component?.className)) return false
+        clickedReply = intent?.getStringExtra(Alerts.EXTRA_ID)?.takeIf(Alerts::isId)
+        setIntent(Intent(this, MainActivity::class.java))
+        return clickedReply != null
+    }
+
+    private fun openReply() {
+        val id = clickedReply ?: return
+        clickedReply = null
+        web.evaluateJavascript(Alerts.clickScript(id), null)
     }
 
     // A widget tap is read once and then cleared from the activity's intent, so a rotation or a relaunch from Recents
@@ -278,6 +386,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         web.onResume()
         clock.post(tick)
+        tellPermission(permission())
     }
 
     // The sign-in reaches the disk now, not when Android gets to it: a killed app keeps it.
@@ -309,5 +418,7 @@ class MainActivity : ComponentActivity() {
         private const val TAG = "Anduril"
         private const val CHECK_MS = 60_000L
         private const val POPUP_MS = 30_000L
+        private const val REPLIES = "replies"
+        private const val NOTIFICATION = 1
     }
 }

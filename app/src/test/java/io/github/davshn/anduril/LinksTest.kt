@@ -37,4 +37,21 @@ class LinksTest {
         assertFalse(Links.canGoOut("file:///sdcard/x"))
         assertFalse(Links.canGoOut(null))
     }
+
+    @Test
+    fun onlyTheDefaultPortIsNod() {
+        assertTrue(Links.isNod("https://nod.davshn.tech:443/"))
+        assertFalse(Links.isNod("https://nod.davshn.tech:8443/"))
+        assertFalse(Links.isNod("https://nod.davshn.tech:80/"))
+    }
+
+    @Test
+    fun onlyTheFrontPageIsHome() {
+        assertTrue(Links.isHome("https://nod.davshn.tech"))
+        assertTrue(Links.isHome("https://nod.davshn.tech/"))
+        assertFalse(Links.isHome("https://nod.davshn.tech/chats/42"))
+        assertFalse(Links.isHome("https://nod.davshn.tech/?do=delete-all"))
+        assertFalse(Links.isHome("https://nod.davshn.tech/#/settings"))
+        assertFalse(Links.isHome("https://example.com/"))
+    }
 }

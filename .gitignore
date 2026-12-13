@@ -8,3 +8,6 @@ local.properties
 .atl/
 .claude/
 captures/
+keystore.properties
+*.jks
+*.keystore

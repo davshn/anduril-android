@@ -2,7 +2,10 @@ package io.github.davshn.anduril
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 
 class DownloadsTest {
     private val cookieOf = { _: String -> "session=secret" }
@@ -55,5 +58,34 @@ class DownloadsTest {
         val (found, asked) = follow(mapOf("https://nod.davshn.tech/file" to "https://nod.davshn.tech/file"))
         assertNull(found)
         assertEquals(Downloads.MAX_HOPS, asked.size)
+    }
+
+    @Test
+    fun aCopyTellsEachPercentOnce() {
+        val bytes = ByteArray(1_000_000) { it.toByte() }
+        val out = ByteArrayOutputStream()
+        val told = mutableListOf<Int>()
+        Downloads.copy(ByteArrayInputStream(bytes), out, bytes.size.toLong(), told::add)
+        assertTrue(bytes.contentEquals(out.toByteArray()))
+        assertEquals(told.distinct(), told)
+        assertEquals(told.sorted(), told)
+        assertEquals(100, told.last())
+        assertTrue(told.all { it in 1..100 })
+    }
+
+    @Test
+    fun aCopyOfUnknownLengthTellsNothing() {
+        val out = ByteArrayOutputStream()
+        val told = mutableListOf<Int>()
+        Downloads.copy(ByteArrayInputStream(ByteArray(50_000)), out, -1, told::add)
+        assertEquals(50_000, out.size())
+        assertTrue(told.isEmpty())
+    }
+
+    @Test
+    fun aCopyLongerThanItSaidStopsAtAHundred() {
+        val told = mutableListOf<Int>()
+        Downloads.copy(ByteArrayInputStream(ByteArray(50_000)), ByteArrayOutputStream(), 10_000, told::add)
+        assertEquals(100, told.max())
     }
 }

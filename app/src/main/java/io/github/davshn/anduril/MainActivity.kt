@@ -71,7 +71,7 @@ class MainActivity : ComponentActivity() {
     private var asking: AlertDialog? = null
     private val downloader = Executors.newSingleThreadExecutor()
     private var bridge: JavaScriptReplyProxy? = null
-    private val shown = Shown()
+    private val shown = Shown(SystemClock.elapsedRealtime().toInt())
     private var clickedReply: String? = null
     private val clock = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {
@@ -398,7 +398,8 @@ class MainActivity : ComponentActivity() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(REPLIES, getString(R.string.notifications_replies), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        val tag = shown.show(id, data.optString("tag"))
+        val place = shown.show(id, data.optString("tag"), SystemClock.elapsedRealtime()) ?: return
+        place.dropped?.let { NotificationManagerCompat.from(this).cancel(it, NOTIFICATION) }
         val open = Intent().setComponent(ComponentName(packageName, Alerts.ENTRY))
             .putExtra(Alerts.EXTRA_ID, id)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
@@ -409,10 +410,10 @@ class MainActivity : ComponentActivity() {
             .setContentText(Alerts.text(data.optString("body")))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
-            .setContentIntent(PendingIntent.getActivity(this, tag.hashCode(), open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .setContentIntent(PendingIntent.getActivity(this, place.code, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
         try {
-            NotificationManagerCompat.from(this).notify(tag, NOTIFICATION, notification)
+            NotificationManagerCompat.from(this).notify(place.tag, NOTIFICATION, notification)
         } catch (error: SecurityException) {
             Log.w(TAG, "Notification refused", error)
         }

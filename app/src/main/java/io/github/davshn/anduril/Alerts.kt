@@ -7,6 +7,7 @@ object Alerts {
     const val ENTRY = "io.github.davshn.anduril.ReplyEntry"
     const val EXTRA_ID = "io.github.davshn.anduril.extra.NOTIFICATION"
     const val MAX_TEXT = 240
+    const val MAX_TAG = 64
     private val ID = Regex("[A-Za-z0-9_-]{1,64}")
 
     fun isReply(component: String?): Boolean = component == ENTRY
@@ -34,20 +35,39 @@ object Alerts {
         "self.andurilNotificationClicked && self.andurilNotificationClicked(${PageScript.jsString(id)})"
 }
 
-// The notifications on screen, by the Android tag each one takes: one with a page tag replaces the one before it with
-// the same tag, so closing the old one must not take the new one down.
-class Shown {
-    private val ids = mutableMapOf<String, String>()
+// Where a notification goes: the Android tag it takes, a code no other notification's tap shares, and the tag of the
+// one it pushes out, if any.
+class Place(val tag: String, val code: Int, val dropped: String?)
 
-    fun show(id: String, tag: String?): String {
-        val key = if (tag.isNullOrEmpty()) "id:$id" else "tag:$tag"
+// The notifications on screen, by the Android tag each one takes: one with a page tag replaces the one before it with
+// the same tag, so closing the old one must not take the new one down. The page decides how many it asks for, so only
+// so many stay on screen, the oldest leaving first, and only so many are taken in a short time. Codes go on from
+// firstCode: notifications outlive the app that showed them, so an app started later must not count from the same place.
+class Shown(firstCode: Int = 0) {
+    private val ids = LinkedHashMap<String, String>()
+    private val times = ArrayDeque<Long>()
+    private var codes = firstCode
+
+    fun show(id: String, tag: String?, now: Long): Place? {
+        while (times.isNotEmpty() && now - times.first() >= BURST_MS) times.removeFirst()
+        if (times.size >= MAX_BURST) return null
+        times.addLast(now)
+        val key = if (tag.isNullOrEmpty()) "id:$id" else "tag:${tag.take(Alerts.MAX_TAG)}"
+        ids.remove(key)
+        val dropped = if (ids.size >= MAX_SHOWN) ids.keys.first().also(ids::remove) else null
         ids[key] = id
-        return key
+        return Place(key, codes++, dropped)
     }
 
     fun close(id: String): String? {
         val key = ids.entries.firstOrNull { it.value == id }?.key ?: return null
         ids.remove(key)
         return key
+    }
+
+    companion object {
+        const val MAX_SHOWN = 20
+        const val MAX_BURST = 10
+        const val BURST_MS = 10_000L
     }
 }

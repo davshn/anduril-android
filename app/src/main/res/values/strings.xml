@@ -13,4 +13,5 @@
     <string name="download_done">Descargado %1$s</string>
     <string name="link_title">¿Abrir este enlace en Nod?</string>
     <string name="link_open">Abrir</string>
+    <string name="notifications_replies">Respuestas de Nod</string>
 </resources>

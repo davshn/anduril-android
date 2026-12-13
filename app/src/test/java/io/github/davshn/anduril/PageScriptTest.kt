@@ -9,7 +9,7 @@ class PageScriptTest {
 
     @Test
     fun theStylesComeBeforeTheScriptsThatUseThem() {
-        val at = listOf("const ANDURIL_CSS", "// page/skin.js", "// page/theme.js", "// page/voice.js").map(script::indexOf)
+        val at = listOf("const ANDURIL_CSS", "// page/skin.js", "// page/theme.js", "// page/voice.js", "// page/notify.js").map(script::indexOf)
         assertTrue("every part is in: $at", at.all { it >= 0 })
         assertTrue("in order: $at", at.zipWithNext().all { (a, b) -> a < b })
     }

@@ -54,4 +54,11 @@ class LinksTest {
         assertFalse(Links.isHome("https://nod.davshn.tech/#/settings"))
         assertFalse(Links.isHome("https://example.com/"))
     }
+
+    @Test
+    fun onlyAnAddressShortEnoughToReadIsAsked() {
+        assertTrue(Links.canBeAsked("https://nod.davshn.tech/chat/1"))
+        assertTrue(Links.canBeAsked("https://nod.davshn.tech/" + "a".repeat(Links.MAX_ASKED - 24)))
+        assertFalse(Links.canBeAsked("https://nod.davshn.tech/" + "a".repeat(Links.MAX_ASKED - 23)))
+    }
 }

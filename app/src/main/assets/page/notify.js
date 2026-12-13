@@ -58,6 +58,11 @@ bridge.onmessage = (event) => {
   } catch {
     return
   }
+  if (message?.type === 'refused') {
+    const refused = shown.get(message.id)
+    if (shown.delete(message.id)) refused.fire('error')
+    return
+  }
   if (message?.type !== 'permission') return
   permission = message.permission
   waiting.splice(0).forEach((resolve) => resolve(permission))

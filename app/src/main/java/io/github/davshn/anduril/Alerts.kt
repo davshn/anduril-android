@@ -26,6 +26,8 @@ object Alerts {
 
     fun permissionMessage(permission: String): String = "{\"type\":\"permission\",\"permission\":\"$permission\"}"
 
+    fun refusedMessage(id: String): String = "{\"type\":\"refused\",\"id\":${PageScript.jsString(id)}}"
+
     fun text(value: String?): String {
         val text = value.orEmpty().trim()
         return if (text.length > MAX_TEXT) text.take(MAX_TEXT - 1) + "…" else text
@@ -35,13 +37,14 @@ object Alerts {
         "self.andurilNotificationClicked && self.andurilNotificationClicked(${PageScript.jsString(id)})"
 }
 
-// Where a notification goes: the Android tag it takes, a code no other notification's tap shares, and the tag of the
-// one it pushes out, if any.
-class Place(val tag: String, val code: Int, val dropped: String?)
+// Where a notification goes: the Android tag it takes, a code no other notification's tap shares, the tag of the one
+// it pushes out, if any, and whether it is shown without a sound.
+class Place(val tag: String, val code: Int, val dropped: String?, val quiet: Boolean)
 
 // The notifications on screen, by the Android tag each one takes: one with a page tag replaces the one before it with
 // the same tag, so closing the old one must not take the new one down. The page decides how many it asks for, so only
-// so many stay on screen, the oldest leaving first, and only so many are taken in a short time. Codes go on from
+// so many stay on screen, the oldest leaving first, and only so many are taken in a short time; past that, one that
+// replaces another on screen still does, quietly, and a new one is refused. Codes go on from
 // firstCode: notifications outlive the app that showed them, so an app started later must not count from the same place.
 class Shown(firstCode: Int = 0) {
     private val ids = LinkedHashMap<String, String>()
@@ -50,13 +53,14 @@ class Shown(firstCode: Int = 0) {
 
     fun show(id: String, tag: String?, now: Long): Place? {
         while (times.isNotEmpty() && now - times.first() >= BURST_MS) times.removeFirst()
-        if (times.size >= MAX_BURST) return null
-        times.addLast(now)
         val key = if (tag.isNullOrEmpty()) "id:$id" else "tag:${tag.take(Alerts.MAX_TAG)}"
+        val quiet = times.size >= MAX_BURST
+        if (quiet && key !in ids) return null
+        if (!quiet) times.addLast(now)
         ids.remove(key)
         val dropped = if (ids.size >= MAX_SHOWN) ids.keys.first().also(ids::remove) else null
         ids[key] = id
-        return Place(key, codes++, dropped)
+        return Place(key, codes++, dropped, quiet)
     }
 
     fun close(id: String): String? {

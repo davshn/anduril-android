@@ -138,4 +138,32 @@ class AlertsTest {
         assertTrue("the time has passed", shown.show("later", null, 1_000 + Shown.BURST_MS) != null)
         assertNull("one that was refused was never shown", shown.close("n49"))
     }
+
+    @Test
+    fun aReplacementInABurstIsShownQuietly() {
+        val shown = Shown()
+        assertFalse(shown.show("first", "thread", 0)!!.quiet)
+        repeat(Shown.MAX_BURST - 1) { shown.show("n$it", null, 0) }
+        assertNull("a new one is refused", shown.show("new", null, 0))
+        assertNull("a tag not on screen is new", shown.show("other", "elsewhere", 0))
+        val again = shown.show("second", "thread", 0)!!
+        assertTrue(again.quiet)
+        assertNull(again.dropped)
+        assertNull("the one replaced is gone", shown.close("first"))
+        assertEquals(again.tag, shown.close("second"))
+    }
+
+    @Test
+    fun quietReplacementsDoNotLengthenTheBurst() {
+        val shown = Shown()
+        shown.show("first", "thread", 0)
+        repeat(Shown.MAX_BURST - 1) { shown.show("n$it", null, 0) }
+        repeat(50) { shown.show("again$it", "thread", Shown.BURST_MS - 1) }
+        assertFalse(shown.show("later", null, Shown.BURST_MS)!!.quiet)
+    }
+
+    @Test
+    fun theBridgeTellsWhichNotificationWasRefused() {
+        assertEquals("{\"type\":\"refused\",\"id\":\"n1-0\"}", Alerts.refusedMessage("n1-0"))
+    }
 }

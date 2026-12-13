@@ -3,6 +3,7 @@ package io.github.davshn.anduril
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.AlertDialog
+import android.app.DownloadManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -70,6 +71,7 @@ class MainActivity : ComponentActivity() {
     private var left: String? = null
     private var asking: AlertDialog? = null
     private val downloader = Executors.newSingleThreadExecutor()
+    private var downloads = 0
     private var bridge: JavaScriptReplyProxy? = null
     private val shown = Shown(SystemClock.elapsedRealtime().toInt())
     private var clickedReply: String? = null
@@ -283,10 +285,20 @@ class MainActivity : ComponentActivity() {
             goOut(Uri.parse(url))
             return
         }
-        Toast.makeText(this, getString(R.string.download_started, URLUtil.guessFileName(url, disposition, mimeType)), Toast.LENGTH_SHORT).show()
+        val going = getString(R.string.download_started, URLUtil.guessFileName(url, disposition, mimeType))
+        Toast.makeText(this, going, Toast.LENGTH_SHORT).show()
+        val card = downloads++
+        tellDownload(card, going, UNKNOWN)
         downloader.execute {
+            var toldAt = 0L
             val name = try {
-                save(url, userAgent, disposition, mimeType)
+                save(url, userAgent, disposition, mimeType) { percent ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (now - toldAt >= PROGRESS_MS) {
+                        toldAt = now
+                        tellDownload(card, going, percent)
+                    }
+                }
             } catch (error: IOException) {
                 Log.w(TAG, "Download failed", error)
                 null
@@ -296,13 +308,40 @@ class MainActivity : ComponentActivity() {
             }
             clock.post {
                 val text = if (name != null) getString(R.string.download_done, name) else getString(R.string.download_failed)
-                Toast.makeText(applicationContext, text, Toast.LENGTH_SHORT).show()
+                if (!tellDownload(card, text, null, saved = name != null)) Toast.makeText(applicationContext, text, Toast.LENGTH_SHORT).show()
             }
         }
     }
 
+    // How a download is going, as a notification when Nod's are allowed: a percent while it runs, UNKNOWN when the
+    // server did not say how long the file is, and none once it has ended; a saved file's opens the phone's downloads.
+    private fun tellDownload(card: Int, text: String, percent: Int?, saved: Boolean = false): Boolean {
+        if (permission() != "granted") return false
+        getSystemService(NotificationManager::class.java).createNotificationChannel(
+            NotificationChannel(DOWNLOADS, getString(R.string.notifications_downloads), NotificationManager.IMPORTANCE_LOW),
+        )
+        val builder = NotificationCompat.Builder(this, DOWNLOADS)
+            .setSmallIcon(R.drawable.anduril_idle_frame_01)
+            .setColor(Color.parseColor(Forest.LEAF))
+            .setContentTitle(text)
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+        if (percent != null) builder.setProgress(100, percent.coerceAtLeast(0), percent == UNKNOWN)
+        if (saved) {
+            val open = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            builder.setContentIntent(PendingIntent.getActivity(this, 0, open, PendingIntent.FLAG_IMMUTABLE))
+        }
+        return try {
+            NotificationManagerCompat.from(this).notify(DOWNLOADS, card, builder.build())
+            true
+        } catch (error: SecurityException) {
+            Log.w(TAG, "Notification refused", error)
+            false
+        }
+    }
+
     // The app asks for the file itself, one address at a time, so a redirect that leaves Nod never gets the cookie.
-    private fun save(url: String, userAgent: String, disposition: String?, mimeType: String?): String? {
+    private fun save(url: String, userAgent: String, disposition: String?, mimeType: String?, tell: (percent: Int) -> Unit): String? {
         val file = Downloads.follow(url, CookieManager.getInstance()::getCookie) { address, cookie ->
             val connection = URL(address).openConnection() as HttpURLConnection
             connection.instanceFollowRedirects = false
@@ -330,7 +369,7 @@ class MainActivity : ComponentActivity() {
             val item = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: throw IOException("No place in Downloads")
             try {
                 val out = contentResolver.openOutputStream(item) ?: throw IOException("Downloads cannot be written")
-                out.use { file.inputStream.use { input -> input.copyTo(it) } }
+                out.use { file.inputStream.use { input -> Downloads.copy(input, it, file.contentLengthLong, tell) } }
                 contentResolver.update(item, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
             } catch (error: Exception) {
                 contentResolver.delete(item, null, null)
@@ -398,7 +437,11 @@ class MainActivity : ComponentActivity() {
         getSystemService(NotificationManager::class.java).createNotificationChannel(
             NotificationChannel(REPLIES, getString(R.string.notifications_replies), NotificationManager.IMPORTANCE_DEFAULT),
         )
-        val place = shown.show(id, data.optString("tag"), SystemClock.elapsedRealtime()) ?: return
+        val place = shown.show(id, data.optString("tag"), SystemClock.elapsedRealtime())
+        if (place == null) {
+            bridge?.postMessage(Alerts.refusedMessage(id))
+            return
+        }
         place.dropped?.let { NotificationManagerCompat.from(this).cancel(it, NOTIFICATION) }
         val open = Intent().setComponent(ComponentName(packageName, Alerts.ENTRY))
             .putExtra(Alerts.EXTRA_ID, id)
@@ -410,6 +453,7 @@ class MainActivity : ComponentActivity() {
             .setContentText(Alerts.text(data.optString("body")))
             .setCategory(NotificationCompat.CATEGORY_MESSAGE)
             .setAutoCancel(true)
+            .setSilent(place.quiet)
             .setContentIntent(PendingIntent.getActivity(this, place.code, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .build()
         try {
@@ -452,17 +496,18 @@ class MainActivity : ComponentActivity() {
     }
 
     // Any app on the phone can hand the app a Nod address, and Nod would follow it signed in. Nod's front page opens
-    // at once; any other address is shown and opens only when the person says so.
+    // at once; any other address is shown whole and opens only when the person says so.
     private fun openLink(intent: Intent?) {
         val url = nodIn(intent) ?: return
         if (Links.isHome(url)) {
             web.loadUrl(url)
             return
         }
+        if (!Links.canBeAsked(url)) return
         asking?.dismiss()
         asking = AlertDialog.Builder(this)
             .setTitle(R.string.link_title)
-            .setMessage(url.take(LINK_SHOWN))
+            .setMessage(url)
             .setPositiveButton(R.string.link_open) { _, _ -> web.loadUrl(url) }
             .setNegativeButton(android.R.string.cancel, null)
             .show()
@@ -516,8 +561,10 @@ class MainActivity : ComponentActivity() {
         private const val POPUP_MS = 30_000L
         private const val LEAVE_MS = 2_000L
         private const val DOWNLOAD_WAIT_MS = 30_000
-        private const val LINK_SHOWN = 300
+        private const val PROGRESS_MS = 500L
+        private const val UNKNOWN = -1
         private const val REPLIES = "replies"
+        private const val DOWNLOADS = "downloads"
         private const val NOTIFICATION = 1
     }
 }

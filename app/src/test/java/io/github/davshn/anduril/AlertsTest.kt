@@ -60,8 +60,8 @@ class AlertsTest {
     @Test
     fun aNotificationWithATagReplacesTheOneBefore() {
         val shown = Shown()
-        val first = shown.show("a", "thread")
-        val second = shown.show("b", "thread")
+        val first = shown.show("a", "thread", 0)!!.tag
+        val second = shown.show("b", "thread", 0)!!.tag
         assertEquals(first, second)
         assertNull("the replaced one no longer takes the new one down", shown.close("a"))
         assertEquals(second, shown.close("b"))
@@ -71,8 +71,8 @@ class AlertsTest {
     @Test
     fun notificationsWithoutATagStandApart() {
         val shown = Shown()
-        val a = shown.show("a", "")
-        val b = shown.show("b", null)
+        val a = shown.show("a", "", 0)!!.tag
+        val b = shown.show("b", null, 0)!!.tag
         assertTrue(a != b)
         assertEquals(a, shown.close("a"))
         assertEquals(b, shown.close("b"))
@@ -81,6 +81,53 @@ class AlertsTest {
     @Test
     fun aTagNeverMeetsAnId() {
         val shown = Shown()
-        assertTrue(shown.show("a", null) != shown.show("b", "a"))
+        assertTrue(shown.show("a", null, 0)!!.tag != shown.show("b", "a", 0)!!.tag)
+    }
+
+    @Test
+    fun tagsWithTheSameHashOpenTheirOwnNotification() {
+        assertEquals("Aa".hashCode(), "BB".hashCode())
+        val shown = Shown()
+        val a = shown.show("a", "Aa", 0)!!
+        val b = shown.show("b", "BB", 0)!!
+        assertTrue(a.tag != b.tag)
+        assertTrue(a.code != b.code)
+        assertTrue("a replacement takes a code of its own too", shown.show("c", "Aa", 0)!!.code != a.code)
+    }
+
+    @Test
+    fun aLongTagIsCut() {
+        val shown = Shown()
+        val long = shown.show("a", "t".repeat(100_000), 0)!!.tag
+        assertTrue(long.length <= Alerts.MAX_TAG + "tag:".length)
+        assertEquals("tags alike up to the cut share a place", long, shown.show("b", "t".repeat(Alerts.MAX_TAG) + "other", 0)!!.tag)
+    }
+
+    @Test
+    fun theOldestLeavesWhenTooManyAreShown() {
+        val shown = Shown()
+        val places = (0 until Shown.MAX_SHOWN).map { shown.show("n$it", null, it * Shown.BURST_MS)!! }
+        assertTrue(places.all { it.dropped == null })
+        val late = shown.show("late", null, Shown.MAX_SHOWN * Shown.BURST_MS)!!
+        assertEquals(places.first().tag, late.dropped)
+        assertNull("the one that left is closed already", shown.close("n0"))
+        assertEquals(places[1].tag, shown.close("n1"))
+    }
+
+    @Test
+    fun aReplacementTakesNoOneDown() {
+        val shown = Shown()
+        repeat(Shown.MAX_SHOWN) { shown.show("n$it", "tag$it", it * Shown.BURST_MS) }
+        assertNull(shown.show("again", "tag3", Shown.MAX_SHOWN * Shown.BURST_MS)!!.dropped)
+    }
+
+    @Test
+    fun aBurstIsCutShort() {
+        val shown = Shown()
+        val burst = (0 until 50).map { shown.show("n$it", null, 1_000) }
+        assertEquals(Shown.MAX_BURST, burst.count { it != null })
+        assertNull("still inside the burst's time", shown.show("soon", null, 1_000 + Shown.BURST_MS - 1))
+        assertTrue("the time has passed", shown.show("later", null, 1_000 + Shown.BURST_MS) != null)
+        assertNull("one that was refused was never shown", shown.close("n49"))
     }
 }

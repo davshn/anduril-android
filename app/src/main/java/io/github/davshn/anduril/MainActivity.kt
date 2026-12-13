@@ -61,7 +61,7 @@ class MainActivity : ComponentActivity() {
     private var pageReady = false
     private var voiceRequestedAt: Long? = null
     private var bridge: JavaScriptReplyProxy? = null
-    private val shown = Shown()
+    private val shown = Shown(SystemClock.elapsedRealtime().toInt())
     private var clickedReply: String? = null
     private val clock = Handler(Looper.getMainLooper())
     private val tick = object : Runnable {

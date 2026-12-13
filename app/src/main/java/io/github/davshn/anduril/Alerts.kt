@@ -41,11 +41,12 @@ class Place(val tag: String, val code: Int, val dropped: String?)
 
 // The notifications on screen, by the Android tag each one takes: one with a page tag replaces the one before it with
 // the same tag, so closing the old one must not take the new one down. The page decides how many it asks for, so only
-// so many stay on screen, the oldest leaving first, and only so many are taken in a short time.
-class Shown {
+// so many stay on screen, the oldest leaving first, and only so many are taken in a short time. Codes go on from
+// firstCode: notifications outlive the app that showed them, so an app started later must not count from the same place.
+class Shown(firstCode: Int = 0) {
     private val ids = LinkedHashMap<String, String>()
     private val times = ArrayDeque<Long>()
-    private var codes = 0
+    private var codes = firstCode
 
     fun show(id: String, tag: String?, now: Long): Place? {
         while (times.isNotEmpty() && now - times.first() >= BURST_MS) times.removeFirst()

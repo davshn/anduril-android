@@ -96,6 +96,14 @@ class AlertsTest {
     }
 
     @Test
+    fun codesGoOnFromWhereTheyAreToldTo() {
+        val before = Shown(7).show("a", null, 0)!!.code
+        val after = Shown(9_000).show("b", null, 0)!!.code
+        assertEquals(7, before)
+        assertEquals("an app started later shares no code with the notifications an earlier one left", 9_000, after)
+    }
+
+    @Test
     fun aLongTagIsCut() {
         val shown = Shown()
         val long = shown.show("a", "t".repeat(100_000), 0)!!.tag

@@ -134,3 +134,17 @@
   --border: #3a4a33 !important;
   --hover: rgb(230 236 217 / 0.16) !important;
 }
+
+/* On a phone Nod's top bar is wider than the screen and its shell hides the rest, so Settings, Apps, Artifacts,
+   Channels and New nod fall off the right edge. Letting the bot row shrink makes it scroll sideways instead, and keeps
+   those buttons on screen. */
+@media (max-width: 760px) {
+  .sidebar .bot-nav {
+    min-width: 0;
+  }
+
+  .sidebar .bot-list {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+}

@@ -15,6 +15,8 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +31,7 @@ import android.webkit.MimeTypeMap
 import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
+import android.webkit.WebResourceError
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
@@ -76,6 +79,34 @@ class MainActivity : ComponentActivity() {
     private val shown = Shown(SystemClock.elapsedRealtime().toInt())
     private var clickedReply: String? = null
     private val clock = Handler(Looper.getMainLooper())
+    private var pageFailed = false
+    private var lastReload: Long? = null
+    private var network: Network? = null
+    private var networkBlocked = false
+    // A load can fail long after the network came back, when its connection times out, so the page is checked again
+    // while the app is on screen.
+    private val healing = object : Runnable {
+        override fun run() {
+            heal()
+            clock.postDelayed(this, Healing.MIN_RELOAD_MS)
+        }
+    }
+    private val watcher = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) {
+            this@MainActivity.network = network
+            heal()
+        }
+
+        override fun onBlockedStatusChanged(network: Network, blocked: Boolean) {
+            this@MainActivity.network = network
+            networkBlocked = blocked
+            heal()
+        }
+
+        override fun onLost(network: Network) {
+            if (this@MainActivity.network == network) this@MainActivity.network = null
+        }
+    }
     private val tick = object : Runnable {
         override fun run() {
             paintBars()
@@ -131,6 +162,7 @@ class MainActivity : ComponentActivity() {
             setSupportMultipleWindows(true)
         }
         CookieManager.getInstance().setAcceptCookie(true)
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(watcher, clock)
         listen()
         skin()
         web.webViewClient = Client()
@@ -176,6 +208,7 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             pageReady = false
+            pageFailed = false
             paintBars()
             if (URLUtil.isNetworkUrl(url) && !Links.isNod(url)) leave(Uri.parse(url))
         }
@@ -185,6 +218,33 @@ class MainActivity : ComponentActivity() {
             if (!pageReady) return
             startVoice()
             openReply()
+        }
+
+        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+            if (request.isForMainFrame) pageFailed = true
+        }
+    }
+
+    // Run when the app comes on screen and when Android gives the network back; see Healing.
+    private fun heal() {
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
+        val usable = network != null && !networkBlocked
+        if (!usable) return
+        if (pageFailed) return take(Healing.step(usable, true, SystemClock.elapsedRealtime(), lastReload))
+        web.evaluateJavascript(Healing.STUCK_SCRIPT) { result ->
+            take(Healing.step(usable, Healing.stuck(result), SystemClock.elapsedRealtime(), lastReload))
+        }
+    }
+
+    private fun take(step: Healing.Step) {
+        when (step) {
+            Healing.Step.WAIT -> Unit
+            Healing.Step.RELOAD -> {
+                lastReload = SystemClock.elapsedRealtime()
+                Log.i(TAG, "Loading Nod again: it did not load while the network was away")
+                web.reload()
+            }
+            Healing.Step.NUDGE -> web.evaluateJavascript(Healing.ONLINE_SCRIPT, null)
         }
     }
 
@@ -526,11 +586,13 @@ class MainActivity : ComponentActivity() {
         web.onResume()
         clock.post(tick)
         tellPermission(permission())
+        clock.post(healing)
     }
 
     // The sign-in reaches the disk now, not when Android gets to it: a killed app keeps it.
     override fun onPause() {
         clock.removeCallbacks(tick)
+        clock.removeCallbacks(healing)
         CookieManager.getInstance().flush()
         web.onPause()
         super.onPause()
@@ -538,6 +600,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         asking?.dismiss()
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(watcher)
         downloader.shutdown()
         web.destroy()
         super.onDestroy()

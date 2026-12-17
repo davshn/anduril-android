@@ -134,6 +134,7 @@ class MainActivity : ComponentActivity() {
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         tellPermission(if (granted) permission() else "denied")
+        keepListening()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -490,6 +491,20 @@ class MainActivity : ComponentActivity() {
         bridge?.postMessage(Alerts.permissionMessage(permission))
     }
 
+    // Android starts a foreground service only for the app on screen, so this runs while it is; see Listening.
+    private fun keepListening() {
+        val service = Intent(this, NodListener::class.java)
+        if (!Listening.shouldListen(permission())) {
+            stopService(service)
+            return
+        }
+        try {
+            ContextCompat.startForegroundService(this, service)
+        } catch (error: IllegalStateException) {
+            Log.w(TAG, "Android did not let Anduril keep listening to Nod", error)
+        }
+    }
+
     // The WebView's own focus is not to be trusted, so a notification never shows while the app is on screen.
     private fun notify(data: JSONObject) {
         val id = data.optString("id").takeIf(Alerts::isId) ?: return
@@ -586,6 +601,7 @@ class MainActivity : ComponentActivity() {
         web.onResume()
         clock.post(tick)
         tellPermission(permission())
+        keepListening()
         clock.post(healing)
     }
 
@@ -600,6 +616,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         asking?.dismiss()
+        stopService(Intent(this, NodListener::class.java))
         getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(watcher)
         downloader.shutdown()
         web.destroy()

@@ -16,6 +16,7 @@ It is an **open source** app, released under the [MIT](#license) license.
 - **Links that leave Nod** open in the phone's browser: web, mail and phone links only. Nod links from other apps can open here once Android is told to (Settings, Anduril, Open by default); the app shows the whole address and asks before it opens anything but Nod's front page, and leaves one longer than 2,000 characters unopened.
 - **A voice widget.** Anduril dozes on the home screen in black and white pixel art, the same idle loop anduril-proxy plays on the desktop, with a pixel microphone at her side. Tapping her opens the app; tapping the microphone opens it and presses Nod's own microphone, so you start talking at once and send the voice message from Nod. The first time, Android asks for the microphone; the app lets only Nod use it.
 - **Reply notifications.** Turn on Notifications in Nod's settings and Android asks once for permission; then, while the app is open in the background, every "new reply" notice Nod would show in a browser shows as an Android notification, and tapping it opens the reply. At most 20 stay on screen, the oldest leaving first, and at most 10 are taken every 10 seconds; past that, one that replaces another still does, without a sound, and Nod is told of each one refused. A closed app shows none: Nod has no push of its own.
+- **Back after the network.** Android 15 takes the network from an app a few seconds after it leaves the screen, and while the phone sleeps. When Nod failed to load in that time, its page or its account and chat, the app loads it again once the network is back, checking every 10 seconds while it is on screen.
 - **Files** can be attached from the phone's file picker, and files Nod offers download to the phone's Downloads folder; your sign-in goes with the request to Nod only, never to another site a download redirects to. With notifications allowed, a download shows how far it is and tapping it when done opens the phone's downloads; it stops if Android closes the app. Downloads from other sites open in the browser.
 
 ## Installation
@@ -57,6 +58,8 @@ The app is a single activity in Kotlin with no UI toolkit beyond the WebView.
 | `app/src/main/assets/page/theme.js` | Keeps Nod's `data-theme` on the clock's theme |
 | `app/src/main/assets/page/voice.js` | Presses Nod's microphone button when the widget asks |
 | `app/src/main/assets/page/notify.js` | Gives Nod a browser `Notification` that hands each one to Android |
+| `app/src/main/assets/page/heal.js` | Tells the app when Nod's account or chat failed to load and never loaded since |
+| `app/src/main/java/.../Healing.kt` | When the app loads a stuck Nod again |
 | `app/src/main/java/.../Alerts.kt` | How Nod's notifications become Android ones, and how a tap finds its way back |
 | `app/src/main/java/.../VoiceWidget.kt` | The home screen widget, which opens the app through the private `VoiceEntry` alias |
 | `tools/pixel-widget.ps1` | Rebuilds the widget's pixel-art frames from anduril-proxy's idle video (needs ffmpeg) |

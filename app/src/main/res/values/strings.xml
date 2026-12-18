@@ -14,5 +14,10 @@
     <string name="link_title">¿Abrir este enlace en Nod?</string>
     <string name="link_open">Abrir</string>
     <string name="notifications_replies">Respuestas de Nod</string>
+    <string name="reply_title">Nod</string>
+    <string name="reply_text">Nod tiene una respuesta nueva para ti.</string>
     <string name="notifications_downloads">Descargas</string>
+    <string name="notifications_listening">Anduril escucha a Nod</string>
+    <string name="listening_title">Anduril escucha a Nod</string>
+    <string name="listening_text">Así te llegan las respuestas de Nod aunque no tengas la app en pantalla. Para apagarlo, quítale a Anduril el permiso de notificaciones.</string>
 </resources>

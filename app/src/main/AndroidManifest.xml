@@ -51,7 +51,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Keeps the Nod web app's event stream open so its reply notifications reach the phone" />
+                android:value="Keeps a connection to Nod's event stream open so its reply notifications reach the phone" />
         </service>
 
         <receiver

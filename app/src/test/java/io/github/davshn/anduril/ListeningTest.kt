@@ -18,8 +18,30 @@ class ListeningTest {
 
     @Test
     fun itsNotificationNeverTakesTheOneOfAReply() {
-        assertTrue(Listening.NOTIFICATION != 1)
+        assertTrue(Listening.NOTIFICATION != Alerts.NOTIFICATION)
         assertEquals("listening", Listening.CHANNEL)
+    }
+
+    @Test
+    fun aReplyShowsOnlyWhenNodWouldShowIt() {
+        assertTrue(Listening.shouldNotify(choice = "enabled", quiet = false, onScreen = false))
+        assertFalse("Nod's notifications are off on this phone", Listening.shouldNotify(choice = "disabled", quiet = false, onScreen = false))
+        assertFalse("never chosen", Listening.shouldNotify(choice = null, quiet = false, onScreen = false))
+        assertFalse("quiet hours", Listening.shouldNotify(choice = "enabled", quiet = true, onScreen = false))
+        assertFalse("the app is on screen", Listening.shouldNotify(choice = "enabled", quiet = false, onScreen = true))
+    }
+
+    @Test
+    fun thePageTellsNodsChoicesAndNoLongerHandsOverItsNotifications() {
+        val notify = File("src/main/assets/page/notify.js").readText()
+        assertTrue(notify.contains("send({ type: 'choices', choices })"))
+        assertTrue(notify.contains("nod\\.browser-notifications\\."))
+        assertFalse("a reply would show twice", notify.contains("type: 'show'"))
+    }
+
+    @Test
+    fun thePageToldChoicesAreKeptOnlyWhenPlain() {
+        assertEquals(mapOf("local-development" to "enabled"), Listening.choices(mapOf("local-development" to "enabled", "a b" to "enabled", "x" to "y".repeat(40))))
     }
 
     @Test

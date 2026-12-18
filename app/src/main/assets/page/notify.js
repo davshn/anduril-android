@@ -1,26 +1,19 @@
 const bridge = self.andurilNotifications
 if (!bridge || typeof self.Notification === 'function') return
-const shown = new Map()
 const waiting = []
 let permission = ANDURIL_NOTIFICATIONS
-let next = 0
 const send = (message) => bridge.postMessage(JSON.stringify(message))
+const CHOICE = /^nod\.browser-notifications\.([A-Za-z0-9_-]{1,64})$/
 
 class AndurilNotification extends EventTarget {
   constructor(title, options = {}) {
     super()
-    this.id = `n${Date.now().toString(36)}-${next++}`
     this.title = String(title)
     this.body = options.body == null ? '' : String(options.body)
     this.tag = options.tag == null ? '' : String(options.tag)
     this.onshow = this.onclick = this.onclose = this.onerror = null
-    if (permission !== 'granted') {
-      setTimeout(() => this.fire('error'))
-      return
-    }
-    shown.set(this.id, this)
-    send({ type: 'show', id: this.id, title: this.title, body: this.body, tag: this.tag })
-    setTimeout(() => this.fire('show'))
+    this.closed = false
+    setTimeout(() => this.fire(permission === 'granted' ? 'show' : 'error'))
   }
 
   static get permission() {
@@ -38,8 +31,8 @@ class AndurilNotification extends EventTarget {
   }
 
   close() {
-    if (!shown.delete(this.id)) return
-    send({ type: 'close', id: this.id })
+    if (this.closed) return
+    this.closed = true
     this.fire('close')
   }
 
@@ -51,16 +44,24 @@ class AndurilNotification extends EventTarget {
   }
 }
 
+const tellChoices = () => {
+  const choices = {}
+  try {
+    for (let i = 0; i < localStorage.length; i++) {
+      const match = CHOICE.exec(localStorage.key(i) ?? '')
+      if (match) choices[match[1]] = String(localStorage.getItem(match[0]))
+    }
+  } catch {
+    return
+  }
+  send({ type: 'choices', choices })
+}
+
 bridge.onmessage = (event) => {
   let message
   try {
     message = JSON.parse(event.data)
   } catch {
-    return
-  }
-  if (message?.type === 'refused') {
-    const refused = shown.get(message.id)
-    if (shown.delete(message.id)) refused.fire('error')
     return
   }
   if (message?.type !== 'permission') return
@@ -69,6 +70,8 @@ bridge.onmessage = (event) => {
   window.dispatchEvent(new Event('nod:browser-notifications'))
 }
 
-self.andurilNotificationClicked = (id) => shown.get(id)?.fire('click')
 Object.defineProperty(self, 'Notification', { value: AndurilNotification, configurable: true, writable: true })
+window.addEventListener('nod:browser-notifications', tellChoices)
+window.addEventListener('storage', tellChoices)
 send({ type: 'hello' })
+tellChoices()

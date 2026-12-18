@@ -46,6 +46,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.edit
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -79,8 +80,8 @@ class MainActivity : ComponentActivity() {
     private var bridge: JavaScriptReplyProxy? = null
     private var skinScript: ScriptHandler? = null
     private var skinPermission: String? = null
-    private val shown = Shown(SystemClock.elapsedRealtime().toInt())
-    private var clickedReply: String? = null
+    private var clickedBot: String? = null
+    private var clickedMessage: String? = null
     private val clock = Handler(Looper.getMainLooper())
     private var pageFailed = false
     private var lastReload: Long? = null
@@ -475,10 +476,7 @@ class MainActivity : ComponentActivity() {
             when (data.optString("type")) {
                 "hello" -> tellPermission(permission())
                 "request" -> askPermission()
-                "show" -> notify(data)
-                "close" -> data.optString("id").takeIf(Alerts::isId)?.let(shown::close)?.let {
-                    NotificationManagerCompat.from(this).cancel(it, NOTIFICATION)
-                }
+                "choices" -> remember(data.optJSONObject("choices"))
             }
         }
     }
@@ -515,52 +513,36 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    // The WebView's own focus is not to be trusted, so a notification never shows while the app is on screen.
-    private fun notify(data: JSONObject) {
-        val id = data.optString("id").takeIf(Alerts::isId) ?: return
-        if (permission() != "granted" || lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) return
-        getSystemService(NotificationManager::class.java).createNotificationChannel(
-            NotificationChannel(REPLIES, getString(R.string.notifications_replies), NotificationManager.IMPORTANCE_DEFAULT),
-        )
-        val place = shown.show(id, data.optString("tag"), SystemClock.elapsedRealtime())
-        if (place == null) {
-            bridge?.postMessage(Alerts.refusedMessage(id))
-            return
-        }
-        place.dropped?.let { NotificationManagerCompat.from(this).cancel(it, NOTIFICATION) }
-        val open = Intent().setComponent(ComponentName(packageName, Alerts.ENTRY))
-            .putExtra(Alerts.EXTRA_ID, id)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val notification = NotificationCompat.Builder(this, REPLIES)
-            .setSmallIcon(R.drawable.anduril_idle_frame_01)
-            .setColor(Color.parseColor(Forest.LEAF))
-            .setContentTitle(Alerts.text(data.optString("title")).ifEmpty { getString(R.string.app_name) })
-            .setContentText(Alerts.text(data.optString("body")))
-            .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-            .setAutoCancel(true)
-            .setSilent(place.quiet)
-            .setContentIntent(PendingIntent.getActivity(this, place.code, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-            .build()
-        try {
-            NotificationManagerCompat.from(this).notify(place.tag, NOTIFICATION, notification)
-        } catch (error: SecurityException) {
-            Log.w(TAG, "Notification refused", error)
+    // Nod's own notifications, on or off on this phone for each account, as the page keeps them; NodStream asks them
+    // before it tells of a reply.
+    private fun remember(told: JSONObject?) {
+        told ?: return
+        val choices = Listening.choices(told.keys().asSequence().associateWith { told.optString(it) })
+        getSharedPreferences(Listening.CHOICES, MODE_PRIVATE).edit {
+            clear()
+            choices.forEach(::putString)
         }
     }
 
-    // A tap on a notification is read once, like the widget's, and runs the notification's click on the page that
-    // made it; a page loaded since has no such notification, and nothing happens.
+    // A tap on a reply's notification is read once, like the widget's: a bot's reply opens its page, and one in Nod's
+    // conversation is focused there, as Nod's own notification does.
     private fun takeReply(intent: Intent?): Boolean {
         if (!Alerts.isReply(intent?.component?.className)) return false
-        clickedReply = intent?.getStringExtra(Alerts.EXTRA_ID)?.takeIf(Alerts::isId)
+        clickedBot = intent?.getStringExtra(Alerts.EXTRA_BOT)?.takeIf(Alerts::isId)
+        clickedMessage = intent?.getStringExtra(Alerts.EXTRA_MESSAGE)?.takeIf(Alerts::isId)
         setIntent(Intent(this, MainActivity::class.java))
-        return clickedReply != null
+        return clickedBot != null || clickedMessage != null
     }
 
     private fun openReply() {
-        val id = clickedReply ?: return
-        clickedReply = null
-        web.evaluateJavascript(Alerts.clickScript(id), null)
+        val bot = clickedBot
+        val message = clickedMessage
+        clickedBot = null
+        clickedMessage = null
+        when {
+            bot != null -> web.loadUrl(Alerts.botAddress(bot))
+            message != null -> web.evaluateJavascript(Alerts.focusScript(message), null)
+        }
     }
 
     // A widget tap is read once and then cleared from the activity's intent, so a rotation or a relaunch from Recents
@@ -608,6 +590,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
+        Listening.onScreen = true
         web.onResume()
         clock.post(tick)
         tellPermission(permission())
@@ -617,6 +600,7 @@ class MainActivity : ComponentActivity() {
 
     // The sign-in reaches the disk now, not when Android gets to it: a killed app keeps it.
     override fun onPause() {
+        Listening.onScreen = false
         clock.removeCallbacks(tick)
         clock.removeCallbacks(healing)
         CookieManager.getInstance().flush()
@@ -653,8 +637,6 @@ class MainActivity : ComponentActivity() {
         private const val DOWNLOAD_WAIT_MS = 30_000
         private const val PROGRESS_MS = 500L
         private const val UNKNOWN = -1
-        private const val REPLIES = "replies"
         private const val DOWNLOADS = "downloads"
-        private const val NOTIFICATION = 1
     }
 }

@@ -66,10 +66,19 @@ class RepliesTest {
 
     @Test
     fun rememberedMessagesStayBounded() {
-        val replies = Replies(remembered = 3)
+        val replies = Replies(remembered = 2)
         replies.take(state())
-        replies.take(state("m1" to "assistant", "m2" to "assistant", "m3" to "assistant", "m4" to "assistant"))
-        assertEquals("the oldest was forgotten", listOf(Reply("thread:t1", bot = null, message = "m1")), replies.take(state("m1" to "assistant")))
+        replies.take(state("m1" to "assistant", "m2" to "assistant"))
+        replies.take(state("m3" to "assistant", "m4" to "assistant"))
+        assertEquals("the oldest gone from the state was forgotten", listOf(Reply("thread:t1", bot = null, message = "m1")), replies.take(state("m1" to "assistant")))
+    }
+
+    @Test
+    fun aStateLongerThanTheMemoryIsNotToldAgain() {
+        val replies = Replies(remembered = 2)
+        val long = state("m1" to "assistant", "m2" to "assistant", "m3" to "assistant", "m4" to "assistant")
+        replies.take(long)
+        assertEquals(emptyList<Reply>(), replies.take(long))
     }
 
     @Test

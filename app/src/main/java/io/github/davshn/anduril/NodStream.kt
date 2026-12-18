@@ -82,6 +82,7 @@ class NodStream(private val context: Context, private val tell: (Reply) -> Unit)
         var replies = Replies()
         var wait = Events.MIN_WAIT_MS
         while (running) {
+            var heard = false
             try {
                 val now = account()
                 if (now != account) {
@@ -89,14 +90,17 @@ class NodStream(private val context: Context, private val tell: (Reply) -> Unit)
                     replies = Replies()
                 }
                 check(now, replies)
-                listen(now) { check(now, replies) }
-                wait = Events.MIN_WAIT_MS
+                heard = listen(now) { check(now, replies) }
             } catch (error: IOException) {
                 Log.i(TAG, "Nod's event stream stopped: ${error.message}")
             } catch (error: JSONException) {
                 Log.w(TAG, "Nod answered something the app could not read", error)
+            } catch (error: RuntimeException) {
+                Log.w(TAG, "Nod's event stream failed", error)
             }
             if (!running) return
+            // A stream that closes before telling anything is waited on longer each time, like a failure.
+            if (heard) wait = Events.MIN_WAIT_MS
             try {
                 Thread.sleep(wait)
             } catch (_: InterruptedException) {
@@ -118,20 +122,24 @@ class NodStream(private val context: Context, private val tell: (Reply) -> Unit)
         val quiet = quiet(JSONObject(get("/api/preferences", account))).covers(Instant.now())
         val onScreen = Listening.onScreen
         Log.i(TAG, "Nod has ${found.size} new replies: notifications ${choice ?: "unset"}, quiet hours $quiet, on screen $onScreen")
-        if (Listening.shouldNotify(choice, quiet, onScreen)) found.forEach(tell)
+        if (running && Listening.shouldNotify(choice, quiet, onScreen)) found.forEach(tell)
     }
 
-    private fun listen(account: String, refreshed: () -> Unit) {
+    // Whether the stream told anything before it ended.
+    private fun listen(account: String, refreshed: () -> Unit): Boolean {
         val connection = connect(Events.stream(account), account = null, readMs = STREAM_READ_MS)
         connection.setRequestProperty("Accept", "text/event-stream")
         open = connection
+        var heard = false
         try {
+            if (!running) return false
             answer(connection)
             val events = EventLines()
             connection.inputStream.bufferedReader().useLines { lines ->
                 for (line in lines) {
-                    if (!running) return
+                    if (!running) return heard
                     val data = events.feed(line) ?: continue
+                    heard = true
                     val event = try {
                         JSONObject(data)
                     } catch (_: JSONException) {
@@ -140,6 +148,7 @@ class NodStream(private val context: Context, private val tell: (Reply) -> Unit)
                     if (Events.wantsState(event.optString("type").ifEmpty { null }, event.optBoolean("done"))) refreshed()
                 }
             }
+            return heard
         } finally {
             open = null
             connection.disconnect()

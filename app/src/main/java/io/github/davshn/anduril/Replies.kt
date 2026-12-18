@@ -17,7 +17,8 @@ class Snapshot(val thread: String, val messages: List<Message>, val bots: List<B
 data class Reply(val tag: String, val bot: String?, val message: String?)
 
 // Nod's own rule, as its page applies it: a reply is an assistant message not seen before, only the last one of a read,
-// or a bot whose latest reply grew. The first read only remembers what is there.
+// or a bot whose latest reply grew. The first read only remembers what is there. Past `remembered`, the oldest messages
+// the state no longer holds are forgotten; one it still holds never is, or it would be told again.
 class Replies(private val remembered: Int = REMEMBERED) {
     private val seen = LinkedHashSet<String>()
     private var latest: Map<String, String>? = null
@@ -29,7 +30,9 @@ class Replies(private val remembered: Int = REMEMBERED) {
             if (before != null && message.id !in seen && message.role == ASSISTANT) last = message
             seen.add(message.id)
         }
-        while (seen.size > remembered) seen.remove(seen.first())
+        val current = state.messages.mapTo(HashSet()) { it.id }
+        val oldest = seen.iterator()
+        while (seen.size > remembered && oldest.hasNext()) if (oldest.next() !in current) oldest.remove()
         val now = state.bots.mapNotNull { bot -> bot.latestReplyAt?.let { bot.id to it } }.toMap()
         latest = now
         if (before == null) return emptyList()

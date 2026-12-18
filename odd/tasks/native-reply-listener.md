@@ -17,11 +17,11 @@ Branch: `fix/keep-nod-listening`. Delivery: `ask-on-risk`. Test runner: `./gradl
 
 | ID | Specs | Route | Status | Evidence |
 | --- | --- | --- | --- | --- |
-| T1 | S1-S4 | inline | pending | live check done: cookie `nod-access-4310` (HttpOnly), `/api/state` needs header `x-nod-account`, events at `/api/events?account=<id>` |
-| T2 | S2, S3 | inline | pending | `Replies.kt` + tests |
-| T3 | S1, S4 | inline | pending | `NodStream.kt` + service |
-| T4 | S3, S5, S6 | inline | pending | notify.js choices, tap, page path removed |
-| T5 | S7 | inline | pending | README, lint, verifier (Risk: item 2, session cookie) |
+| T1 | S1-S4 | inline | done | live check: cookie `nod-access-4310` (HttpOnly), `/api/state` needs header `x-nod-account`, events at `/api/events?account=<id>` |
+| T2 | S2, S3 | inline | done (a63ca2f) | `RepliesTest` RED (unresolved) then GREEN |
+| T3 | S1, S4 | inline | done (a63ca2f) | `NodStreamTest`, `ListeningTest` RED then GREEN; `nod-stream` thread alive on the phone |
+| T4 | S3, S5, S6 | inline | done (a63ca2f) | choices reach `nod_choices` on the phone (`local-development = disabled`) |
+| T5 | S7 | inline | in progress | README updated; lint clean of new errors; verifier running (Risk: item 2, session cookie) |
 | T6 | S1 | inline | pending | phone, screen off > 5 min, outside quiet hours |
 
 Route evidence: one understood change; no parallel units, so the parent writes inline.

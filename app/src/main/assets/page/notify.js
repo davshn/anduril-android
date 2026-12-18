@@ -2,7 +2,7 @@ const bridge = self.andurilNotifications
 if (!bridge || typeof self.Notification === 'function') return
 const shown = new Map()
 const waiting = []
-let permission = 'default'
+let permission = ANDURIL_NOTIFICATIONS
 let next = 0
 const send = (message) => bridge.postMessage(JSON.stringify(message))
 

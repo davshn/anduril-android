@@ -3,9 +3,10 @@ package io.github.davshn.anduril
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class PageScriptTest {
-    private val script = PageScript.build { path -> if (path.endsWith(".css")) "/* $path */ a { content: \"x\" }" else "// $path" }
+    private val script = PageScript.build("granted") { path -> if (path.endsWith(".css")) "/* $path */ a { content: \"x\" }" else "// $path" }
 
     @Test
     fun theStylesComeBeforeTheScriptsThatUseThem() {
@@ -23,6 +24,15 @@ class PageScriptTest {
     fun thePageReadsTheSameDayAsTheBars() {
         assertTrue(script.contains("const ANDURIL_DAY_START = ${Forest.DAY_START}\n"))
         assertTrue(script.contains("const ANDURIL_DAY_END = ${Forest.DAY_END}\n"))
+    }
+
+    @Test
+    fun thePageKnowsTheNotificationPermissionBeforeNodAsks() {
+        val at = listOf("const ANDURIL_NOTIFICATIONS = \"granted\"\n", "// page/notify.js").map(script::indexOf)
+        assertTrue("both are in: $at", at.all { it >= 0 })
+        assertTrue("the permission comes first: $at", at[0] < at[1])
+        val notify = File("src/main/assets/page/notify.js").readText()
+        assertTrue(notify.lines().contains("let permission = ANDURIL_NOTIFICATIONS"))
     }
 
     @Test

@@ -51,6 +51,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.ScriptHandler
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import java.io.ByteArrayInputStream
@@ -76,6 +77,8 @@ class MainActivity : ComponentActivity() {
     private val downloader = Executors.newSingleThreadExecutor()
     private var downloads = 0
     private var bridge: JavaScriptReplyProxy? = null
+    private var skinScript: ScriptHandler? = null
+    private var skinPermission: String? = null
     private val shown = Shown(SystemClock.elapsedRealtime().toInt())
     private var clickedReply: String? = null
     private val clock = Handler(Looper.getMainLooper())
@@ -182,13 +185,19 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) openLink(intent)
     }
 
+    // The script carries the notification permission, so it is put in again whenever that changes; the page loaded
+    // already hears the change over the bridge.
     private fun skin() {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
             Log.w(TAG, "This WebView cannot wear the forest: update Android System WebView")
             return
         }
-        val script = PageScript.build { path -> assets.open(path).bufferedReader().use { it.readText() } }
-        WebViewCompat.addDocumentStartJavaScript(web, script, setOf(Links.ORIGIN))
+        val permission = permission()
+        if (permission == skinPermission) return
+        val script = PageScript.build(permission) { path -> assets.open(path).bufferedReader().use { it.readText() } }
+        skinScript?.remove()
+        skinScript = WebViewCompat.addDocumentStartJavaScript(web, script, setOf(Links.ORIGIN))
+        skinPermission = permission
     }
 
     // Frames inside Nod keep their own navigations; Nod itself leaving for another address opens it outside. A form
@@ -488,6 +497,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun tellPermission(permission: String) {
+        skin()
         bridge?.postMessage(Alerts.permissionMessage(permission))
     }
 
